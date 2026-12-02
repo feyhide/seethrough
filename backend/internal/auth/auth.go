@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -78,7 +79,7 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 	email = strings.ToLower(strings.TrimSpace(email))
 	displayName = strings.TrimSpace(displayName)
 	parsedEmail, err := mail.ParseAddress(email)
-	if err != nil || parsedEmail.Address != email || len(email) > 254 || displayName == "" || len(displayName) > 80 {
+	if err != nil || parsedEmail.Address != email || len(email) > 254 || displayName == "" || utf8.RuneCountInString(displayName) > 80 {
 		return Result{}, ErrInvalidInput
 	}
 	if len(password) < 8 || len(password) > 72 {
@@ -102,7 +103,8 @@ func (s *Service) Register(ctx context.Context, email, password, displayName str
 // Login verifies credentials and returns a short-lived access token.
 func (s *Service) Login(ctx context.Context, email, password string) (Result, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" || password == "" {
+	parsedEmail, err := mail.ParseAddress(email)
+	if err != nil || parsedEmail.Address != email || len(email) > 254 || password == "" || len(password) > 72 {
 		return Result{}, ErrInvalidCredentials
 	}
 	user, passwordHash, err := s.repository.GetByEmail(ctx, email)

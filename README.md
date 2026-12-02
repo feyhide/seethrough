@@ -26,6 +26,8 @@ Run the API with `task dev:api`; its initial health endpoint is <http://127.0.0.
 
 The frontend implements the supplied design in React, including the home catalogue, player and adaptive streaming demo, Studio, Network Lab, and account dialog. Email/password registration and login use the Go API. Creators can upload MP4 originals to the API, which stores files in S3-compatible storage and tracks them in Postgres. Transcoding and DASH packaging are still to come.
 
+Frontend folders, routing, and API conventions are described in [docs/frontend-architecture.md](docs/frontend-architecture.md).
+
 Database schema changes live in numbered up/down files under `backend/migrations/`. See [docs/database.md](docs/database.md) for the tables and migration commands.
 
 The current API endpoints and response shapes are documented in [docs/api.md](docs/api.md).

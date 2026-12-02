@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from 'react'
+import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { channels, networkProfiles, qualities, videos } from '../../data/catalog.js'
+import Icon from '../../components/ui/Icon.jsx'
+import { ChannelAvatar, Thumbnail } from '../../components/ui/Brand.jsx'
+
+const initialStats = () => ({ time: 0, buffer: 6, quality: 1, estimate: 1400, switches: 0, stalls: 0, stalled: false, lastDecision: 0, history: [], logs: [] })
+
+function ThroughputChart({ history }) {
+  const canvasRef = useRef(null)
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const { width } = canvas.getBoundingClientRect()
+      if (!width) return
+      const ratio = window.devicePixelRatio || 1
+      const height = 160
+      canvas.width = width * ratio
+      canvas.height = height * ratio
+      const context = canvas.getContext('2d')
+      context.scale(ratio, ratio)
+      context.clearRect(0, 0, width, height)
+      context.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--line')
+      for (let index = 0; index < 4; index += 1) {
+        const y = 8 + index * 42
+        context.beginPath()
+        context.moveTo(34, y)
+        context.lineTo(width - 4, y)
+        context.stroke()
+      }
+      for (const [key, color, lineWidth] of [['estimate', '--muted', 1.25], ['bitrate', '--text', 2]]) {
+        context.beginPath()
+        history.forEach((point, index) => {
+          const x = 34 + (width - 38) * point.time / 60
+          const y = 8 + 126 * (1 - point[key] / 6000)
+          if (index === 0) context.moveTo(x, y)
+          else context.lineTo(x, y)
+        })
+        context.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(color)
+        context.lineWidth = lineWidth
+        context.stroke()
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [history])
+
+  return <canvas ref={canvasRef} height="160" />
+}
+
+export default function WatchPage() {
+  const { videoId } = useParams()
+  const navigate = useNavigate()
+  const { toast } = useOutletContext()
+  const videoIndex = videos.findIndex(video => video.id === videoId)
+  const [profileKey, setProfileKey] = useState('drop')
+  const [stats, setStats] = useState(initialStats)
+  const [playing, setPlaying] = useState(true)
+
+  useEffect(() => {
+    setStats(initialStats())
+    setPlaying(true)
+  }, [videoId])
+
+  useEffect(() => {
+    if (!playing || videoIndex < 0) return undefined
+    const timer = window.setInterval(() => {
+      setStats(current => {
+        if (current.time >= 60) return current
+        const profile = networkProfiles[profileKey]
+        const available = profile.bandwidth(current.time) * (1 + (Math.random() - 0.5) * 0.12)
+        const bandwidth = available * (1 - Math.min(0.9, profile.loss / 100 * 8)) / (1 + profile.delay / 1200)
+        const estimate = current.estimate * 0.72 + bandwidth * 0.28
+        const ratio = bandwidth / qualities[current.quality].bitrate
+        let buffer = current.buffer
+        let stalled = current.stalled
+        let stalls = current.stalls
+        const logs = current.logs.slice()
+        if (stalled) {
+          buffer += 0.25 * ratio
+          if (buffer >= 4) {
+            stalled = false
+            logs.unshift({ time: current.time, message: 'Playback resumed', type: 'up' })
+          }
+        } else {
+          buffer += 0.25 * (ratio - 1)
+          if (buffer <= 0) {
+            buffer = 0
+            stalled = true
+            stalls += 1
+            logs.unshift({ time: current.time, message: `Buffering event #${stalls}`, type: 'stall' })
+          }
+        }
+        buffer = Math.min(buffer, 30)
+        const next = { ...current, time: current.time + 0.25, buffer, estimate, stalled, stalls }
+
+        if (current.time - current.lastDecision >= 1) {
+          next.lastDecision = current.time
+          let target = 0
+          qualities.forEach((quality, index) => { if (quality.bitrate <= estimate * 0.85) target = index })
+          if (target < next.quality) {
+            next.quality -= 1
+            next.switches += 1
+            logs.unshift({ time: current.time, message: `Down to ${qualities[next.quality].name} · ${Math.round(estimate)} kbps`, type: 'down' })
+          } else if (target > next.quality && buffer > 10) {
+            next.quality += 1
+            next.switches += 1
+            logs.unshift({ time: current.time, message: `Up to ${qualities[next.quality].name} · ${Math.round(estimate)} kbps`, type: 'up' })
+          }
+        }
+
+        next.history = [...current.history.slice(-239), { time: next.time, estimate: bandwidth, bitrate: qualities[next.quality].bitrate }]
+        next.logs = logs.slice(0, 30)
+        return next
+      })
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [playing, profileKey, videoIndex])
+
+  if (videoIndex < 0) return <Navigate to="/" replace />
+  const video = videos[videoIndex]
+  const quality = qualities[stats.quality]
+
+  return <section className="view on"><div className="watch">
+    <div>
+      <div className="player"><div className="scene"><Thumbnail video={video} bare /></div>
+        <div className="hud"><b>dash.js</b><br />quality&nbsp;&nbsp; {quality.name}<br />bw est.&nbsp;&nbsp; {Math.round(stats.estimate)} kbps<br />buffer&nbsp;&nbsp;&nbsp; {stats.buffer.toFixed(1)} s<br />switches&nbsp; {stats.switches} &nbsp; stalls {stats.stalls}</div>
+        {stats.buffer < 0.1 && <div className="stall on"><div><div className="spin" />Buffering</div></div>}
+        <div className="ctrl"><div className="seek"><div className="buf" style={{ width: `${Math.min(100, 32 + stats.buffer * 2.2)}%` }} /><div className="pos" style={{ width: `${2 + stats.time / 60 * 30}%` }} /></div>
+          <div className="bar"><button onClick={() => setPlaying(value => !value)} aria-label={playing ? 'Pause' : 'Play'}><Icon name="play" filled /></button><Icon name="vol" /><span className="mono">{Math.floor(stats.time / 60)}:{String(Math.floor(stats.time % 60)).padStart(2, '0')} / {video.duration}</span><span className="sp" /><span className="qbadge">Auto {quality.name}</span><Icon name="settings" /><Icon name="full" /></div>
+        </div>
+      </div>
+      <div className="title">{video.title}</div>
+      <div className="vrow"><ChannelAvatar channel={video.channel} /><div><b style={{ fontWeight: 500 }}>{channels[video.channel].name}</b><div style={{ color: 'var(--muted)', fontSize: 12.5 }}>{(12 + videoIndex * 7)}.4K subscribers</div></div><button className="btn primary sm" onClick={() => toast('Subscribed')}>Subscribe</button><span style={{ flex: 1 }} /><button className="btn" onClick={() => toast('Liked')}><Icon name="thumb" />Like</button><button className="btn" onClick={() => toast('Link copied')}><Icon name="share" />Share</button></div>
+      <div className="desc"><b>{video.views} views · {video.age}</b><br />Streamed over MPEG-DASH. The player fetches segments adaptively; the panel on the right shows how it reacts to network conditions.<div className="tags"><span>MPEG-DASH</span><span>manifest.mpd</span><span>4 s segments</span><span>H.264 / AAC</span></div></div>
+      <h2 className="sec" style={{ marginTop: 36 }}>Up next <small>Recommendation engine placeholder</small></h2>
+      {videos.map((item, index) => index !== videoIndex && <div className="upnext" key={item.id} role="button" tabIndex={0} onClick={() => navigate(`/watch/${item.id}`)} onKeyDown={event => { if (event.key === 'Enter') navigate(`/watch/${item.id}`) }}><Thumbnail video={item} /><div><h5>{item.title}</h5><p>{channels[item.channel].name}<br />{item.views} views · {item.age}</p></div></div>)}
+    </div>
+    <aside>
+      <div className="insp-s"><div className="insp-h"><span>Playback</span><span className="liv"><i />Monitoring</span></div><dl className="kv"><div><dt>Quality</dt><dd className="big">{quality.name}</dd></div><div><dt>Bandwidth estimate</dt><dd>{Math.round(stats.estimate)} kbps</dd></div><div><dt>Buffer level</dt><dd>{stats.buffer.toFixed(1)} s</dd></div><div><dt>Quality switches</dt><dd>{stats.switches}</dd></div><div><dt>Buffering events</dt><dd>{stats.stalls}</dd></div></dl>
+        <div className="seg">{qualities.map((item, index) => <div key={item.name} className={`sg ${index === stats.quality ? 'on' : ''}`}>{item.name}<small>{item.bitrate} kbps</small></div>)}</div>
+      </div>
+      <div className="insp-s"><div className="insp-h"><span>Throughput</span></div><ThroughputChart history={stats.history} /><div className="legend"><span><i style={{ background: 'var(--muted)' }} />Bandwidth</span><span><i style={{ background: 'var(--text)', height: 3 }} />Bitrate</span><span><i style={{ background: 'var(--warn)', height: 8 }} />Stall</span></div></div>
+      <div className="insp-s"><div className="insp-h"><span>Network profile</span></div><select className="sel" value={profileKey} onChange={event => { setProfileKey(event.target.value); setStats(initialStats()) }}><option value="stable">Stable: 5 Mbps, low delay</option><option value="drop">Bandwidth drop: 5 Mbps to 700 Kbps</option><option value="recovery">Recovery: 700 Kbps to 3 Mbps</option><option value="lossy">Delay and packet loss</option></select><div style={{ display: 'flex', gap: 8, marginTop: 12 }}><button className="btn sm" onClick={() => setStats(initialStats())}><Icon name="refresh" />Restart</button><button className="btn sm" onClick={() => navigate('/lab')}>Open Network Lab</button></div></div>
+      <div className="insp-s"><div className="insp-h"><span>Events</span></div><div className="log">{stats.logs.length ? stats.logs.map((item, index) => <div key={`${item.time}-${index}`} className={{ up: 'u', down: 'd', stall: 's' }[item.type]}><b>{item.time.toFixed(1).padStart(4, '0')}s</b>{item.message}</div>) : 'Waiting for events'}</div></div>
+    </aside>
+  </div></section>
+}

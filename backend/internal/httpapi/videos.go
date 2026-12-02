@@ -15,8 +15,10 @@ import (
 	"seethrough/backend/internal/videos"
 )
 
-const maxVideoUploadBytes int64 = 2 << 30
-const maxMultipartOverhead int64 = 1 << 20
+const (
+	maxVideoUploadBytes int64 = 2 << 30
+	maxMultipartOverhead int64 = 1 << 20
+)
 
 type tokenParser interface {
 	ParseToken(string) (*auth.Claims, error)
@@ -100,7 +102,7 @@ func (h *VideoHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		if r.MultipartForm != nil {
 			_ = r.MultipartForm.RemoveAll()
 		}
-	var tooLarge *http.MaxBytesError
+		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody{Error: errorDetail{Code: "upload_too_large", Message: "MP4 files must be 2 GB or smaller"}})
 			return
@@ -118,7 +120,7 @@ func (h *VideoHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	fileHeader := files[0]
 	if fileHeader.Size < 12 || fileHeader.Size > maxVideoUploadBytes {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_upload", Message: "the MP4 must be larger than zero bytes and no larger than 2 GB"}})
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_upload", Message: "the MP4 must be at least 12 bytes and no larger than 2 GB"}})
 		return
 	}
 	filename := strings.ReplaceAll(fileHeader.Filename, "\\", "/")
