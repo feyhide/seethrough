@@ -458,7 +458,7 @@ export default function WatchPage() {
                 <div className="hud">
                   <b>dash.js</b>
                   <br />
-                  quality&nbsp;&nbsp; {quality.name}
+                  quality&nbsp;&nbsp; {displayQuality.name}
                   <br />
                   bw est.&nbsp;&nbsp; {Math.round(stats.estimate)} kbps
                   <br />
@@ -500,7 +500,7 @@ export default function WatchPage() {
                       {video.duration}
                     </span>
                     <span className="sp" />
-                    <span className="qbadge">Auto {quality.name}</span>
+                    <span className="qbadge">Auto {displayQuality.name}</span>
                     <Icon name="settings" />
                     <Icon name="full" />
                   </div>
