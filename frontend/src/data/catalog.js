@@ -182,25 +182,25 @@ export const qualities = [
 
 export const networkProfiles = {
   stable: {
-    fn: (t) => 5000,
+    bandwidth: (t) => 5000,
     delay: 20,
     loss: 0,
     name: "Stable connection",
   },
   drop: {
-    fn: (t) => (t < 20 ? 5000 : 700),
+    bandwidth: (t) => (t < 20 ? 5000 : 700),
     delay: 30,
     loss: 0,
     name: "Bandwidth drop",
   },
   recovery: {
-    fn: (t) => (t < 20 ? 700 : 3000),
+    bandwidth: (t) => (t < 20 ? 700 : 3000),
     delay: 30,
     loss: 0,
     name: "Bandwidth recovery",
   },
   lossy: {
-    fn: (t) => 3200,
+    bandwidth: (t) => 3200,
     delay: 180,
     loss: 3,
     name: "Delay and loss",
