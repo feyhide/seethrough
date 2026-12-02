@@ -44,6 +44,10 @@ The response is `200` with the same data shape as registration. Invalid email/pa
 
 Upload and library routes require `Authorization: Bearer <token>`. Uploading requires a creator account; viewers can list only their own videos. Playback routes are public for ready videos so DASH players can request manifests and segments without bucket credentials.
 
+### `GET /api/catalog/videos`
+
+Returns up to 48 recent videos that are ready to play, with title, creator name, category, duration, upload date, and a thumbnail URL. This endpoint is public and excludes uploads that are still processing or failed.
+
 ### `GET /api/videos`
 
 Returns the signed-in user's videos, newest first:
@@ -65,5 +69,9 @@ Returns public playback metadata for a ready video, including a manifest URL. A 
 ### `GET /api/playback/{videoID}/assets/{asset}`
 
 Streams the manifest or a sibling DASH asset from object storage. The manifest uses relative segment paths, so the player requests each asset through this endpoint. Only single-file asset names are accepted; bucket credentials and object keys are not exposed.
+
+### `GET /api/playback/{videoID}/thumbnail`
+
+Streams the generated JPEG thumbnail for a ready video.
 
 Requests from the configured frontend origins are allowed by the API's CORS middleware. Send `Authorization: Bearer <token>` to authenticated routes.

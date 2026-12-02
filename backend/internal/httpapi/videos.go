@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -33,6 +34,7 @@ type videoRepository interface {
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]videos.Video, error)
 	GetPlayback(context.Context, string) (videos.PlaybackVideo, bool, error)
+	ListCatalog(context.Context, int) ([]videos.CatalogVideo, error)
 }
 
 // VideoHandler serves video upload, listing, and playback requests.
@@ -45,8 +47,19 @@ type VideoHandler struct {
 type playbackResponse struct {
 	ID              string `json:"id"`
 	Title           string `json:"title"`
+	CreatorName     string `json:"creator_name"`
 	DurationSeconds int    `json:"duration_seconds"`
 	ManifestURL     string `json:"manifest_url"`
+}
+
+type catalogResponse struct {
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	CreatorName     string    `json:"creator_name"`
+	Category        string    `json:"category"`
+	DurationSeconds int       `json:"duration_seconds"`
+	CreatedAt       time.Time `json:"created_at"`
+	ThumbnailURL    string    `json:"thumbnail_url"`
 }
 
 // Playback returns a ready video's public manifest URL and basic metadata.
@@ -62,9 +75,55 @@ func (h *VideoHandler) Playback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeData(w, http.StatusOK, playbackResponse{
-		ID: video.ID, Title: video.Title, DurationSeconds: video.DurationSeconds,
+		ID: video.ID, Title: video.Title, CreatorName: video.CreatorName, DurationSeconds: video.DurationSeconds,
 		ManifestURL: "/api/playback/" + video.ID + "/assets/manifest.mpd",
 	})
+}
+
+// Catalog returns recent videos that are ready to play.
+func (h *VideoHandler) Catalog(w http.ResponseWriter, r *http.Request) {
+	items, err := h.repository.ListCatalog(r.Context(), 48)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not load the video catalog"}})
+		return
+	}
+	response := make([]catalogResponse, 0, len(items))
+	for _, item := range items {
+		if item.ThumbnailKey != "videos/"+item.ID+"/thumbnail.jpg" {
+			continue
+		}
+		response = append(response, catalogResponse{
+			ID: item.ID, Title: item.Title, CreatorName: item.CreatorName, Category: item.Category,
+			DurationSeconds: item.DurationSeconds, CreatedAt: item.CreatedAt,
+			ThumbnailURL: "/api/playback/" + item.ID + "/thumbnail",
+		})
+	}
+	writeData(w, http.StatusOK, response)
+}
+
+// PlaybackThumbnail streams the generated thumbnail for a ready video.
+func (h *VideoHandler) PlaybackThumbnail(w http.ResponseWriter, r *http.Request) {
+	videoID := chi.URLParam(r, "videoID")
+	video, found, err := h.repository.GetPlayback(r.Context(), videoID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not load video thumbnail"}})
+		return
+	}
+	if !found || video.ThumbnailKey != "videos/"+video.ID+"/thumbnail.jpg" {
+		http.NotFound(w, r)
+		return
+	}
+	object, err := h.storage.Get(r.Context(), video.ThumbnailKey)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer object.Body.Close()
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(w, object.Body)
 }
 
 // PlaybackAsset streams a ready video's manifest or a sibling DASH asset.

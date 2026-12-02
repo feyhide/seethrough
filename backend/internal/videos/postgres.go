@@ -32,8 +32,21 @@ type ProcessingJob struct {
 type PlaybackVideo struct {
 	ID              string
 	Title           string
+	CreatorName     string
 	DurationSeconds int
 	ManifestKey     string
+	ThumbnailKey    string
+}
+
+// CatalogVideo contains public details for one completed upload.
+type CatalogVideo struct {
+	ID              string
+	Title           string
+	CreatorName     string
+	Category        string
+	DurationSeconds int
+	CreatedAt       time.Time
+	ThumbnailKey    string
 }
 
 // Rendition describes a generated video quality stored for playback.
@@ -59,6 +72,7 @@ type Repository interface {
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]Video, error)
 	GetPlayback(context.Context, string) (PlaybackVideo, bool, error)
+	ListCatalog(context.Context, int) ([]CatalogVideo, error)
 }
 
 // PostgresRepository stores videos in Postgres.
@@ -145,12 +159,13 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 // GetPlayback returns a video's playback metadata only after processing completes.
 func (r *PostgresRepository) GetPlayback(ctx context.Context, videoID string) (PlaybackVideo, bool, error) {
 	const query = `
-		SELECT id::text, title, duration_s, mpd_key
-		FROM videos
-		WHERE id::text = $1 AND status = 'ready' AND mpd_key IS NOT NULL
+		SELECT video.id::text, video.title, users.display_name, video.duration_s, video.mpd_key, video.thumb_key
+		FROM videos AS video
+		JOIN users ON users.id = video.owner_id
+		WHERE video.id::text = $1 AND video.status = 'ready' AND video.mpd_key IS NOT NULL
 	`
 	var video PlaybackVideo
-	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.DurationSeconds, &video.ManifestKey)
+	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.CreatorName, &video.DurationSeconds, &video.ManifestKey, &video.ThumbnailKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PlaybackVideo{}, false, nil
 	}
@@ -158,6 +173,36 @@ func (r *PostgresRepository) GetPlayback(ctx context.Context, videoID string) (P
 		return PlaybackVideo{}, false, fmt.Errorf("get playback video: %w", err)
 	}
 	return video, true, nil
+}
+
+// ListCatalog returns recent public uploads that have completed processing.
+func (r *PostgresRepository) ListCatalog(ctx context.Context, limit int) ([]CatalogVideo, error) {
+	const query = `
+		SELECT video.id::text, video.title, users.display_name, video.category,
+		       video.duration_s, video.created_at, video.thumb_key
+		FROM videos AS video
+		JOIN users ON users.id = video.owner_id
+		WHERE video.status = 'ready' AND video.mpd_key IS NOT NULL AND video.thumb_key IS NOT NULL
+		ORDER BY video.created_at DESC
+		LIMIT $1
+	`
+	rows, err := r.pool.Query(ctx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list public video catalog: %w", err)
+	}
+	defer rows.Close()
+	items := make([]CatalogVideo, 0)
+	for rows.Next() {
+		var item CatalogVideo
+		if err := rows.Scan(&item.ID, &item.Title, &item.CreatorName, &item.Category, &item.DurationSeconds, &item.CreatedAt, &item.ThumbnailKey); err != nil {
+			return nil, fmt.Errorf("scan public video catalog: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate public video catalog: %w", err)
+	}
+	return items, nil
 }
 
 // ClaimNext locks one queued job and gives the worker a time-limited lease.

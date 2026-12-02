@@ -177,8 +177,9 @@ export default function WatchPage() {
   if (videoIndex < 0 && !uploadedPlayback) return <section className="view on"><p className="auth-error" role="alert">{playbackError || 'This video is not ready to play.'}</p><button className="btn" onClick={() => navigate('/studio')}>Back to Studio</button></section>
   const isUploaded = videoIndex < 0
   const video = isUploaded
-    ? { id: uploadedPlayback.id, title: uploadedPlayback.title, channel: 0, views: '—', age: 'Just uploaded', duration: formatDuration(uploadedPlayback.duration_seconds), poster: uploadedPlayback.title }
+    ? { id: uploadedPlayback.id, title: uploadedPlayback.title, channel: uploadedPlayback.creator_name || 'Creator', views: '—', age: 'Just uploaded', duration: formatDuration(uploadedPlayback.duration_seconds), poster: uploadedPlayback.title }
     : videos[videoIndex]
+  const channelName = typeof video.channel === 'string' ? video.channel : channels[video.channel].name
   const quality = qualities[stats.quality]
 
   return <section className="view on"><div className="watch">
@@ -192,7 +193,7 @@ export default function WatchPage() {
       </>}</div>
       {playerError && <p className="auth-error" role="alert">{playerError}</p>}
       <div className="title">{video.title}</div>
-      <div className="vrow"><ChannelAvatar channel={video.channel} /><div><b style={{ fontWeight: 500 }}>{channels[video.channel].name}</b><div style={{ color: 'var(--muted)', fontSize: 12.5 }}>{(12 + videoIndex * 7)}.4K subscribers</div></div><button className="btn primary sm" onClick={() => toast('Subscribed')}>Subscribe</button><span style={{ flex: 1 }} /><button className="btn" onClick={() => toast('Liked')}><Icon name="thumb" />Like</button><button className="btn" onClick={() => toast('Link copied')}><Icon name="share" />Share</button></div>
+      <div className="vrow"><ChannelAvatar channel={video.channel} /><div><b style={{ fontWeight: 500 }}>{channelName}</b><div style={{ color: 'var(--muted)', fontSize: 12.5 }}>{isUploaded ? 'Creator' : `${12 + videoIndex * 7}.4K subscribers`}</div></div><button className="btn primary sm" onClick={() => toast('Subscribed')}>Subscribe</button><span style={{ flex: 1 }} /><button className="btn" onClick={() => toast('Liked')}><Icon name="thumb" />Like</button><button className="btn" onClick={() => toast('Link copied')}><Icon name="share" />Share</button></div>
       <div className="desc"><b>{video.views} views · {video.age}</b><br />{isUploaded ? 'This uploaded video is streamed from its generated MPEG-DASH manifest.' : 'Streamed over MPEG-DASH. The player fetches segments adaptively; the panel on the right shows how it reacts to network conditions.'}<div className="tags"><span>MPEG-DASH</span><span>manifest.mpd</span><span>4 s segments</span><span>H.264 / AAC</span></div></div>
       <h2 className="sec" style={{ marginTop: 36 }}>Up next <small>Recommendation engine placeholder</small></h2>
       {videos.map((item, index) => index !== videoIndex && <div className="upnext" key={item.id} role="button" tabIndex={0} onClick={() => navigate(`/watch/${item.id}`)} onKeyDown={event => { if (event.key === 'Enter') navigate(`/watch/${item.id}`) }}><Thumbnail video={item} /><div><h5>{item.title}</h5><p>{channels[item.channel].name}<br />{item.views} views · {item.age}</p></div></div>)}

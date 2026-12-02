@@ -9,18 +9,20 @@ export function Logo({ className = '' }) {
 }
 
 export function ChannelAvatar({ channel, className = '' }) {
-  return <div className={`ava ${className}`}>{channels[channel]?.name?.[0] || '?'}</div>
+  const name = typeof channel === 'string' ? channel : channels[channel]?.name
+  return <div className={`ava ${className}`}>{name?.[0] || '?'}</div>
 }
 
 export function Thumbnail({ video, bare = false, live = false, progress = 0, onClick }) {
-  const [background, color] = palettes[video.palette]
+  const [background, color] = palettes[video.palette ?? 0]
   const handleKeyDown = event => {
     if (!onClick || !['Enter', ' '].includes(event.key)) return
     event.preventDefault()
     onClick()
   }
 
-  return <div className="thumb" style={{ background, color }} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={handleKeyDown}>
+  return <div className={`thumb ${video.thumbnailUrl ? 'has-image' : ''}`} style={{ background, color }} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={handleKeyDown}>
+    {video.thumbnailUrl && <img className="thumb-image" src={video.thumbnailUrl} alt="" loading="lazy" />}
     <span className="pt-top">{video.category || 'Live'}</span>
     <span className="pt-big">{video.poster}</span>
     {!bare && <span className="dur">{live ? 'Planned' : video.duration}</span>}
