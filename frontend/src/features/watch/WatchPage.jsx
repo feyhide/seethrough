@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { channels, networkProfiles, qualities, videos } from '../../data/catalog.js'
+import { getPlayback } from '../../lib/api/videos.js'
 import Icon from '../../components/ui/Icon.jsx'
 import { ChannelAvatar, Thumbnail } from '../../components/ui/Brand.jsx'
 
@@ -49,11 +50,45 @@ function ThroughputChart({ history }) {
   return <canvas ref={canvasRef} height="160" />
 }
 
+function DashVideo({ manifestUrl, title, onError }) {
+  const videoRef = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    let player
+    import('dashjs').then(({ MediaPlayer }) => {
+      if (!active || !videoRef.current) return
+      player = MediaPlayer().create()
+      player.on(MediaPlayer.events.ERROR, event => {
+        onError(event?.error?.message || 'The DASH stream could not be loaded.')
+      })
+      player.initialize(videoRef.current, manifestUrl, false)
+    }).catch(() => {
+      if (active) onError('The DASH player could not be initialized.')
+    })
+    return () => {
+      active = false
+      player?.destroy()
+    }
+  }, [manifestUrl, onError])
+
+  return <video ref={videoRef} className="uploaded-video" controls playsInline aria-label={title} />
+}
+
+function formatDuration(seconds) {
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 export default function WatchPage() {
   const { videoId } = useParams()
   const navigate = useNavigate()
   const { toast } = useOutletContext()
   const videoIndex = videos.findIndex(video => video.id === videoId)
+  const [uploadedPlayback, setUploadedPlayback] = useState(null)
+  const [playbackLoading, setPlaybackLoading] = useState(videoIndex < 0)
+  const [playbackError, setPlaybackError] = useState('')
+  const [playerError, setPlayerError] = useState('')
   const [profileKey, setProfileKey] = useState('drop')
   const [stats, setStats] = useState(initialStats)
   const [playing, setPlaying] = useState(true)
@@ -62,6 +97,26 @@ export default function WatchPage() {
     setStats(initialStats())
     setPlaying(true)
   }, [videoId])
+
+  useEffect(() => {
+    let active = true
+    setUploadedPlayback(null)
+    setPlaybackError('')
+    setPlayerError('')
+    if (videoIndex >= 0) {
+      setPlaybackLoading(false)
+      return () => { active = false }
+    }
+    setPlaybackLoading(true)
+    getPlayback(videoId).then(playback => {
+      if (active) setUploadedPlayback(playback)
+    }).catch(error => {
+      if (active) setPlaybackError(error.message)
+    }).finally(() => {
+      if (active) setPlaybackLoading(false)
+    })
+    return () => { active = false }
+  }, [videoId, videoIndex])
 
   useEffect(() => {
     if (!playing || videoIndex < 0) return undefined
@@ -118,32 +173,37 @@ export default function WatchPage() {
     return () => window.clearInterval(timer)
   }, [playing, profileKey, videoIndex])
 
-  if (videoIndex < 0) return <Navigate to="/" replace />
-  const video = videos[videoIndex]
+  if (videoIndex < 0 && playbackLoading) return <section className="view on"><p className="empty-state">Loading video…</p></section>
+  if (videoIndex < 0 && !uploadedPlayback) return <section className="view on"><p className="auth-error" role="alert">{playbackError || 'This video is not ready to play.'}</p><button className="btn" onClick={() => navigate('/studio')}>Back to Studio</button></section>
+  const isUploaded = videoIndex < 0
+  const video = isUploaded
+    ? { id: uploadedPlayback.id, title: uploadedPlayback.title, channel: 0, views: '—', age: 'Just uploaded', duration: formatDuration(uploadedPlayback.duration_seconds), poster: uploadedPlayback.title }
+    : videos[videoIndex]
   const quality = qualities[stats.quality]
 
   return <section className="view on"><div className="watch">
     <div>
-      <div className="player"><div className="scene"><Thumbnail video={video} bare /></div>
+      <div className="player">{isUploaded ? <DashVideo manifestUrl={uploadedPlayback.manifest_url} title={video.title} onError={setPlayerError} /> : <><div className="scene"><Thumbnail video={video} bare /></div>
         <div className="hud"><b>dash.js</b><br />quality&nbsp;&nbsp; {quality.name}<br />bw est.&nbsp;&nbsp; {Math.round(stats.estimate)} kbps<br />buffer&nbsp;&nbsp;&nbsp; {stats.buffer.toFixed(1)} s<br />switches&nbsp; {stats.switches} &nbsp; stalls {stats.stalls}</div>
         {stats.buffer < 0.1 && <div className="stall on"><div><div className="spin" />Buffering</div></div>}
         <div className="ctrl"><div className="seek"><div className="buf" style={{ width: `${Math.min(100, 32 + stats.buffer * 2.2)}%` }} /><div className="pos" style={{ width: `${2 + stats.time / 60 * 30}%` }} /></div>
           <div className="bar"><button onClick={() => setPlaying(value => !value)} aria-label={playing ? 'Pause' : 'Play'}><Icon name="play" filled /></button><Icon name="vol" /><span className="mono">{Math.floor(stats.time / 60)}:{String(Math.floor(stats.time % 60)).padStart(2, '0')} / {video.duration}</span><span className="sp" /><span className="qbadge">Auto {quality.name}</span><Icon name="settings" /><Icon name="full" /></div>
         </div>
-      </div>
+      </>}</div>
+      {playerError && <p className="auth-error" role="alert">{playerError}</p>}
       <div className="title">{video.title}</div>
       <div className="vrow"><ChannelAvatar channel={video.channel} /><div><b style={{ fontWeight: 500 }}>{channels[video.channel].name}</b><div style={{ color: 'var(--muted)', fontSize: 12.5 }}>{(12 + videoIndex * 7)}.4K subscribers</div></div><button className="btn primary sm" onClick={() => toast('Subscribed')}>Subscribe</button><span style={{ flex: 1 }} /><button className="btn" onClick={() => toast('Liked')}><Icon name="thumb" />Like</button><button className="btn" onClick={() => toast('Link copied')}><Icon name="share" />Share</button></div>
-      <div className="desc"><b>{video.views} views · {video.age}</b><br />Streamed over MPEG-DASH. The player fetches segments adaptively; the panel on the right shows how it reacts to network conditions.<div className="tags"><span>MPEG-DASH</span><span>manifest.mpd</span><span>4 s segments</span><span>H.264 / AAC</span></div></div>
+      <div className="desc"><b>{video.views} views · {video.age}</b><br />{isUploaded ? 'This uploaded video is streamed from its generated MPEG-DASH manifest.' : 'Streamed over MPEG-DASH. The player fetches segments adaptively; the panel on the right shows how it reacts to network conditions.'}<div className="tags"><span>MPEG-DASH</span><span>manifest.mpd</span><span>4 s segments</span><span>H.264 / AAC</span></div></div>
       <h2 className="sec" style={{ marginTop: 36 }}>Up next <small>Recommendation engine placeholder</small></h2>
       {videos.map((item, index) => index !== videoIndex && <div className="upnext" key={item.id} role="button" tabIndex={0} onClick={() => navigate(`/watch/${item.id}`)} onKeyDown={event => { if (event.key === 'Enter') navigate(`/watch/${item.id}`) }}><Thumbnail video={item} /><div><h5>{item.title}</h5><p>{channels[item.channel].name}<br />{item.views} views · {item.age}</p></div></div>)}
     </div>
-    <aside>
+    {isUploaded ? <aside><div className="insp-s"><div className="insp-h"><span>Playback</span><span className="liv"><i />Ready</span></div><dl className="kv"><div><dt>Format</dt><dd className="big">MPEG-DASH</dd></div><div><dt>Adaptive renditions</dt><dd>360p · 480p · 720p</dd></div><div><dt>Duration</dt><dd>{video.duration}</dd></div><div><dt>Manifest</dt><dd>manifest.mpd</dd></div></dl><p className="empty-state">dash.js selects a rendition based on the playback buffer and available bandwidth.</p></div></aside> : <aside>
       <div className="insp-s"><div className="insp-h"><span>Playback</span><span className="liv"><i />Monitoring</span></div><dl className="kv"><div><dt>Quality</dt><dd className="big">{quality.name}</dd></div><div><dt>Bandwidth estimate</dt><dd>{Math.round(stats.estimate)} kbps</dd></div><div><dt>Buffer level</dt><dd>{stats.buffer.toFixed(1)} s</dd></div><div><dt>Quality switches</dt><dd>{stats.switches}</dd></div><div><dt>Buffering events</dt><dd>{stats.stalls}</dd></div></dl>
         <div className="seg">{qualities.map((item, index) => <div key={item.name} className={`sg ${index === stats.quality ? 'on' : ''}`}>{item.name}<small>{item.bitrate} kbps</small></div>)}</div>
       </div>
       <div className="insp-s"><div className="insp-h"><span>Throughput</span></div><ThroughputChart history={stats.history} /><div className="legend"><span><i style={{ background: 'var(--muted)' }} />Bandwidth</span><span><i style={{ background: 'var(--text)', height: 3 }} />Bitrate</span><span><i style={{ background: 'var(--warn)', height: 8 }} />Stall</span></div></div>
       <div className="insp-s"><div className="insp-h"><span>Network profile</span></div><select className="sel" value={profileKey} onChange={event => { setProfileKey(event.target.value); setStats(initialStats()) }}><option value="stable">Stable: 5 Mbps, low delay</option><option value="drop">Bandwidth drop: 5 Mbps to 700 Kbps</option><option value="recovery">Recovery: 700 Kbps to 3 Mbps</option><option value="lossy">Delay and packet loss</option></select><div style={{ display: 'flex', gap: 8, marginTop: 12 }}><button className="btn sm" onClick={() => setStats(initialStats())}><Icon name="refresh" />Restart</button><button className="btn sm" onClick={() => navigate('/lab')}>Open Network Lab</button></div></div>
       <div className="insp-s"><div className="insp-h"><span>Events</span></div><div className="log">{stats.logs.length ? stats.logs.map((item, index) => <div key={`${item.time}-${index}`} className={{ up: 'u', down: 'd', stall: 's' }[item.type]}><b>{item.time.toFixed(1).padStart(4, '0')}s</b>{item.message}</div>) : 'Waiting for events'}</div></div>
-    </aside>
+    </aside>}
   </div></section>
 }

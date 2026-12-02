@@ -28,6 +28,14 @@ type ProcessingJob struct {
 	OriginalSize int64
 }
 
+// PlaybackVideo contains the public fields required to start a ready video.
+type PlaybackVideo struct {
+	ID              string
+	Title           string
+	DurationSeconds int
+	ManifestKey     string
+}
+
 // Rendition describes a generated video quality stored for playback.
 type Rendition struct {
 	Label       string
@@ -50,6 +58,7 @@ type Repository interface {
 	MarkProcessing(context.Context, string, string, string) error
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]Video, error)
+	GetPlayback(context.Context, string) (PlaybackVideo, bool, error)
 }
 
 // PostgresRepository stores videos in Postgres.
@@ -131,6 +140,24 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 		return nil, fmt.Errorf("iterate videos: %w", err)
 	}
 	return videos, nil
+}
+
+// GetPlayback returns a video's playback metadata only after processing completes.
+func (r *PostgresRepository) GetPlayback(ctx context.Context, videoID string) (PlaybackVideo, bool, error) {
+	const query = `
+		SELECT id::text, title, duration_s, mpd_key
+		FROM videos
+		WHERE id::text = $1 AND status = 'ready' AND mpd_key IS NOT NULL
+	`
+	var video PlaybackVideo
+	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.DurationSeconds, &video.ManifestKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PlaybackVideo{}, false, nil
+	}
+	if err != nil {
+		return PlaybackVideo{}, false, fmt.Errorf("get playback video: %w", err)
+	}
+	return video, true, nil
 }
 
 // ClaimNext locks one queued job and gives the worker a time-limited lease.

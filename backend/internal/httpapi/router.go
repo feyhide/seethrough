@@ -32,6 +32,8 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 	})
 	if len(videoHandlers) > 0 && videoHandlers[0] != nil {
 		videoHandler := videoHandlers[0]
+		router.Get("/api/playback/{videoID}", videoHandler.Playback)
+		router.Get("/api/playback/{videoID}/assets/{asset}", videoHandler.PlaybackAsset)
 		router.Group(func(api chi.Router) {
 			api.Use(requireAuthentication(videoHandler.parser))
 			api.Get("/api/videos", videoHandler.List)

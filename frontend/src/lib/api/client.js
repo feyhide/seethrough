@@ -1,5 +1,9 @@
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '')
 
+export function apiUrlFor(path) {
+  return `${apiUrl}${path}`
+}
+
 async function parseResponse(response) {
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
@@ -29,6 +33,16 @@ export async function requestAuthorized(path, token) {
   let response
   try {
     response = await fetch(`${apiUrl}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new Error(`Could not reach the API at ${apiUrl}. Start the backend and try again.`)
+  }
+  return parseResponse(response)
+}
+
+export async function requestPublic(path) {
+  let response
+  try {
+    response = await fetch(apiUrlFor(path))
   } catch {
     throw new Error(`Could not reach the API at ${apiUrl}. Start the backend and try again.`)
   }

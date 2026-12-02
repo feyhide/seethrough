@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { listVideos, uploadVideo } from '../../lib/api/videos.js'
 import { validateVideoFile } from '../../lib/validation/video.js'
 import { uploadSteps, videos } from '../../data/catalog.js'
@@ -15,6 +15,7 @@ function toRows(items) {
 }
 
 export default function StudioPage() {
+  const navigate = useNavigate()
   const { session, toast, requestAuth } = useOutletContext()
   const [rows, setRows] = useState([])
   const [pipeline, setPipeline] = useState('Waiting for upload')
@@ -144,7 +145,7 @@ export default function StudioPage() {
     {error && <p className="auth-error" role="alert">{error}</p>}
     <h2 className="sec">Library</h2>
     <div className="table-wrap"><table><thead><tr><th>Video</th><th>Status</th><th>Renditions</th><th>Uploaded</th><th>Views</th><th /></tr></thead><tbody>
-      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.title}{row.status === 'failed' && <small className="studio-row-error">{row.error || 'Video processing failed. Upload the file again to retry.'}</small>}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Transcoding'}</span></td><td className="m">{row.status === 'processing' ? 'Creating streams' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td /></tr>)}
+      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.status === 'ready' ? <button type="button" className="studio-watch-link" onClick={() => navigate(`/watch/${row.id}`)}>{row.title}</button> : row.title}{row.status === 'failed' && <small className="studio-row-error">{row.error || 'Video processing failed. Upload the file again to retry.'}</small>}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Transcoding'}</span></td><td className="m">{row.status === 'processing' ? 'Creating streams' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td /></tr>)}
     </tbody></table>{loading && <p className="empty-state">Loading your library…</p>}{!loading && rows.length === 0 && !error && <p className="empty-state">Your uploaded videos will appear here.</p>}</div>
   </section>
 }

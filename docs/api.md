@@ -42,7 +42,7 @@ The response is `200` with the same data shape as registration. Invalid email/pa
 
 ## Videos
 
-Video routes require `Authorization: Bearer <token>`. Uploading requires a creator account; viewers can list only their own videos.
+Upload and library routes require `Authorization: Bearer <token>`. Uploading requires a creator account; viewers can list only their own videos. Playback routes are public for ready videos so DASH players can request manifests and segments without bucket credentials.
 
 ### `GET /api/videos`
 
@@ -54,8 +54,16 @@ Returns the signed-in user's videos, newest first:
 
 ### `POST /api/videos`
 
-Send `multipart/form-data` with one `file` field containing an MP4 no larger than 2 GB. The optional `title` field defaults to the filename. The API stores the original file in the configured S3-compatible bucket and saves its metadata in Postgres. A successful response is `201` with the new video object. The worker then validates the source, creates a thumbnail and 360p/480p/720p MPEG-DASH outputs, and marks the record `ready`. The generated assets are stored in the configured bucket; an HTTP playback delivery route is a separate upcoming integration.
+Send `multipart/form-data` with one `file` field containing an MP4 no larger than 2 GB. The optional `title` field defaults to the filename. The API stores the original file in the configured S3-compatible bucket and saves its metadata in Postgres. A successful response is `201` with the new video object. The worker then validates the source, creates a thumbnail and 360p/480p/720p MPEG-DASH outputs, and marks the record `ready`. The generated assets are stored in the configured bucket and can be played through the public playback routes below.
 
 Errors include `401 unauthorized` for missing/expired tokens, `403 creator_required` for viewer accounts, `400 invalid_upload` for invalid files, and `413 upload_too_large` for files over the limit.
+
+### `GET /api/playback/{videoID}`
+
+Returns public playback metadata for a ready video, including a manifest URL. A video that is still processing, failed, or unknown returns `404 video_unavailable`.
+
+### `GET /api/playback/{videoID}/assets/{asset}`
+
+Streams the manifest or a sibling DASH asset from object storage. The manifest uses relative segment paths, so the player requests each asset through this endpoint. Only single-file asset names are accepted; bucket credentials and object keys are not exposed.
 
 Requests from the configured frontend origins are allowed by the API's CORS middleware. Send `Authorization: Bearer <token>` to authenticated routes.

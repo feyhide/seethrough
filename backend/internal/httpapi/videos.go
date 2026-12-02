@@ -8,7 +8,10 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 
 	"seethrough/backend/internal/auth"
 	"seethrough/backend/internal/storage"
@@ -29,13 +32,82 @@ type videoRepository interface {
 	MarkProcessing(context.Context, string, string, string) error
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]videos.Video, error)
+	GetPlayback(context.Context, string) (videos.PlaybackVideo, bool, error)
 }
 
-// VideoHandler serves authenticated video upload and listing requests.
+// VideoHandler serves video upload, listing, and playback requests.
 type VideoHandler struct {
 	repository videoRepository
 	storage    storage.Storage
 	parser     tokenParser
+}
+
+type playbackResponse struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	DurationSeconds int    `json:"duration_seconds"`
+	ManifestURL     string `json:"manifest_url"`
+}
+
+// Playback returns a ready video's public manifest URL and basic metadata.
+func (h *VideoHandler) Playback(w http.ResponseWriter, r *http.Request) {
+	videoID := chi.URLParam(r, "videoID")
+	video, found, err := h.repository.GetPlayback(r.Context(), videoID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not load video playback"}})
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: errorDetail{Code: "video_unavailable", Message: "this video is not ready to play"}})
+		return
+	}
+	writeData(w, http.StatusOK, playbackResponse{
+		ID: video.ID, Title: video.Title, DurationSeconds: video.DurationSeconds,
+		ManifestURL: "/api/playback/" + video.ID + "/assets/manifest.mpd",
+	})
+}
+
+// PlaybackAsset streams a ready video's manifest or a sibling DASH asset.
+func (h *VideoHandler) PlaybackAsset(w http.ResponseWriter, r *http.Request) {
+	videoID := chi.URLParam(r, "videoID")
+	asset := chi.URLParam(r, "asset")
+	if asset == "" || asset == "." || path.Clean(asset) != asset || path.Base(asset) != asset {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_asset", Message: "the requested playback asset is invalid"}})
+		return
+	}
+	video, found, err := h.repository.GetPlayback(r.Context(), videoID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not load video playback"}})
+		return
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	if path.Base(video.ManifestKey) != "manifest.mpd" || path.Dir(video.ManifestKey) != "videos/"+video.ID+"/dash" {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "invalid_playback_record", Message: "video playback is unavailable"}})
+		return
+	}
+	object, err := h.storage.Get(r.Context(), path.Join(path.Dir(video.ManifestKey), asset))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer object.Body.Close()
+	contentType := object.ContentType
+	if contentType == "" {
+		contentType = mime.TypeByExtension(path.Ext(asset))
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, err := io.Copy(w, object.Body); err != nil {
+		return
+	}
 }
 
 // NewVideoHandler constructs a video handler backed by Postgres and S3 storage.
