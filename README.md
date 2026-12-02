@@ -20,11 +20,11 @@ npm install
 npm run dev
 ```
 
-Vite serves the app at <http://127.0.0.1:5173/>. The original interactive reference is available at <http://127.0.0.1:4173/seethrough.html> while its preview server is running.
+Vite serves the app at <http://127.0.0.1:5173/>. The supplied `seethrough.html` reference has been converted into React components and React-managed UI state.
 
 Run the API with `task dev:api`; its initial health endpoint is <http://127.0.0.1:8080/healthz>. Run both local apps with `task dev` after installing Go, Node.js, and Task.
 
-The current frontend slice includes the responsive catalogue shell and navigation. The API provides registration and login, and its internal S3 adapter supports MinIO or AWS. Studio, playback, and Network Lab are being wired to the services as those parts are built.
+The frontend implements the supplied design in React, including the home catalogue, player and adaptive streaming demo, Studio, Network Lab, and account dialog. Email/password registration and login use the Go API; upload processing remains a frontend demo until its API endpoint is implemented. The API's internal S3 adapter supports MinIO or AWS.
 
 Database schema changes live in numbered up/down files under `backend/migrations/`. See [docs/database.md](docs/database.md) for the tables and migration commands.
 
