@@ -62,6 +62,10 @@ Send `multipart/form-data` with one `file` field containing an MP4 no larger tha
 
 Errors include `401 unauthorized` for missing/expired tokens, `403 creator_required` for viewer accounts, `400 invalid_upload` for invalid files, and `413 upload_too_large` for files over the limit.
 
+### `POST /api/videos/{videoID}/retry`
+
+Requires a creator token that owns the video. Requeues a failed video using its stored original and returns `202` with `{"data":{"status":"processing"}}`. Videos that are not owned by the creator or are not failed return `404 video_unavailable`.
+
 ### `GET /api/playback/{videoID}`
 
 Returns public playback metadata for a ready video, including a manifest URL. A video that is still processing, failed, or unknown returns `404 video_unavailable`.

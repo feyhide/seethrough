@@ -12,6 +12,10 @@ export function uploadVideo(token, file, onProgress) {
   return uploadMultipart('/api/videos', token, form, onProgress)
 }
 
+export function retryVideo(token, videoId) {
+  return requestJson(`/api/videos/${encodeURIComponent(videoId)}/retry`, {}, token)
+}
+
 export async function getPlayback(videoId) {
   const playback = await requestPublic(`/api/playback/${encodeURIComponent(videoId)}`)
   if (!playback?.manifest_url || typeof playback.title !== 'string') {

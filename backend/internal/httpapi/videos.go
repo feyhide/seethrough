@@ -33,6 +33,7 @@ type tokenParser interface {
 type videoRepository interface {
 	CreateUpload(context.Context, string, string, int64) (videos.Video, error)
 	MarkProcessing(context.Context, string, string, string) error
+	RetryFailed(context.Context, string, string) (bool, error)
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]videos.Video, error)
 	GetPlayback(context.Context, string) (videos.PlaybackVideo, bool, error)
@@ -365,6 +366,21 @@ func (h *VideoHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeData(w, http.StatusOK, items)
+}
+
+// Retry requeues an owner's failed video for background processing.
+func (h *VideoHandler) Retry(w http.ResponseWriter, r *http.Request) {
+	user := authenticatedUserFrom(r.Context())
+	retried, err := h.repository.RetryFailed(r.Context(), user.id, chi.URLParam(r, "videoID"))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not retry video processing"}})
+		return
+	}
+	if !retried {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: errorDetail{Code: "video_unavailable", Message: "this failed video cannot be retried"}})
+		return
+	}
+	writeData(w, http.StatusAccepted, map[string]string{"status": "processing"})
 }
 
 // Upload validates and stores one MP4 source, then records it as awaiting processing.

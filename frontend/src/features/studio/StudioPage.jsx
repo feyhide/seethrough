@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
-import { listVideos, uploadVideo } from '../../lib/api/videos.js'
+import { listVideos, retryVideo, uploadVideo } from '../../lib/api/videos.js'
 import { validateVideoFile } from '../../lib/validation/video.js'
 import { uploadSteps, videos } from '../../data/catalog.js'
 import Icon from '../../components/ui/Icon.jsx'
@@ -24,6 +24,7 @@ export default function StudioPage() {
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
   const [processingVideoId, setProcessingVideoId] = useState(null)
+  const [retryingVideoId, setRetryingVideoId] = useState(null)
   const [error, setError] = useState('')
   const inputRef = useRef(null)
 
@@ -111,6 +112,24 @@ export default function StudioPage() {
     }
   }
 
+  async function handleRetry(video) {
+    if (!session?.token || !canUpload || retryingVideoId) return
+    setRetryingVideoId(video.id)
+    setError('')
+    try {
+      await retryVideo(session.token, video.id)
+      setRows(current => current.map(row => row.id === video.id ? { ...row, status: 'processing', error: '' } : row))
+      setCompletedSteps(3)
+      setProcessingVideoId(video.id)
+      setPipeline(`${video.title} · retrying transcode`)
+      toast('Transcoding queued again.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setRetryingVideoId(null)
+    }
+  }
+
   const canUpload = session?.user?.role === 'creator'
   const total = rows.length
   const ready = rows.filter(row => row.status === 'ready').length
@@ -145,7 +164,7 @@ export default function StudioPage() {
     {error && <p className="auth-error" role="alert">{error}</p>}
     <h2 className="sec">Library</h2>
     <div className="table-wrap"><table><thead><tr><th>Video</th><th>Status</th><th>Renditions</th><th>Uploaded</th><th>Views</th><th /></tr></thead><tbody>
-      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.status === 'ready' ? <button type="button" className="studio-watch-link" onClick={() => navigate(`/watch/${row.id}`)}>{row.title}</button> : row.title}{row.status === 'failed' && <small className="studio-row-error">{row.error || 'Video processing failed. Upload the file again to retry.'}</small>}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Transcoding'}</span></td><td className="m">{row.status === 'processing' ? 'Creating streams' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td /></tr>)}
+      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.status === 'ready' ? <button type="button" className="studio-watch-link" onClick={() => navigate(`/watch/${row.id}`)}>{row.title}</button> : row.title}{row.status === 'failed' && <small className="studio-row-error">{row.error || 'Video processing failed. Retry processing or upload the file again.'}</small>}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Transcoding'}</span></td><td className="m">{row.status === 'processing' ? 'Creating streams' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td>{row.status === 'failed' && canUpload && <button type="button" className="btn sm" disabled={Boolean(retryingVideoId)} onClick={() => void handleRetry(row)}>{retryingVideoId === row.id ? 'Retrying…' : 'Retry'}</button>}</td></tr>)}
     </tbody></table>{loading && <p className="empty-state">Loading your library…</p>}{!loading && rows.length === 0 && !error && <p className="empty-state">Your uploaded videos will appear here.</p>}</div>
   </section>
 }

@@ -91,6 +91,7 @@ type ProcessingRepository interface {
 type Repository interface {
 	CreateUpload(context.Context, string, string, int64) (Video, error)
 	MarkProcessing(context.Context, string, string, string) error
+	RetryFailed(context.Context, string, string) (bool, error)
 	Delete(context.Context, string, string) error
 	ListByOwner(context.Context, string) ([]Video, error)
 	GetPlayback(context.Context, string) (PlaybackVideo, bool, error)
@@ -144,6 +145,34 @@ func (r *PostgresRepository) MarkProcessing(ctx context.Context, ownerID, videoI
 		return fmt.Errorf("video row disappeared before upload completion")
 	}
 	return nil
+}
+
+// RetryFailed requeues an owner's failed video while preserving its original upload.
+func (r *PostgresRepository) RetryFailed(ctx context.Context, ownerID, videoID string) (bool, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin video retry: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	result, err := tx.Exec(ctx, `
+		UPDATE videos
+		SET status = 'processing', error = NULL, processing_started_at = NULL,
+		    mpd_key = NULL, thumb_key = NULL, duration_s = NULL
+		WHERE id = $1 AND owner_id = $2 AND status = 'failed' AND original_key <> 'pending'
+	`, videoID, ownerID)
+	if err != nil {
+		return false, fmt.Errorf("requeue failed video: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM renditions WHERE video_id = $1`, videoID); err != nil {
+		return false, fmt.Errorf("clear old video renditions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit video retry: %w", err)
+	}
+	return true, nil
 }
 
 // Delete removes an owner's video metadata row.

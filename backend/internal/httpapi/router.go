@@ -44,6 +44,7 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 			api.Use(requireAuthentication(videoHandler.parser))
 			api.Get("/api/videos", videoHandler.List)
 			api.With(requireCreator).Post("/api/videos", videoHandler.Upload)
+			api.With(requireCreator).Post("/api/videos/{videoID}/retry", videoHandler.Retry)
 		})
 	}
 	return router
