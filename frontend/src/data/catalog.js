@@ -206,3 +206,12 @@ export const networkProfiles = {
     name: "Delay and loss",
   },
 };
+
+export const uploadSteps = [
+  "Upload original MP4 to S3",
+  "Validate file, create record",
+  "Transcode 360p / 480p / 720p",
+  "Segment media, generate thumbnails",
+  "Write manifest.mpd",
+  "Upload DASH files, mark ready",
+];
