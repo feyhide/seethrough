@@ -74,6 +74,14 @@ tasks:
     cmds:
       - go test ./... -race
 
+  test-storage:
+    desc: Run the S3 put/get check against MinIO or S3
+    dir: backend
+    env:
+      SEETHROUGH_STORAGE_TESTS: "true"
+    cmds:
+      - go test ./internal/storage -run TestS3PutAndGet -count=1
+
   lint:
     desc: Run Go's static checks
     dir: backend

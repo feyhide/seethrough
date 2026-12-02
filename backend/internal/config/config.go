@@ -19,6 +19,17 @@ type Config struct {
 	JWTSecret           []byte
 	AccessTokenLifetime time.Duration
 	AllowedOrigins      []string
+	S3                  S3
+}
+
+// S3 contains settings for an AWS S3 or S3-compatible object store.
+type S3 struct {
+	Endpoint        string
+	Region          string
+	Bucket          string
+	AccessKeyID     string
+	SecretAccessKey string
+	UsePathStyle    bool
 }
 
 // Load reads the process environment and validates the API settings.
@@ -61,13 +72,45 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CORS_ALLOWED_ORIGINS must contain at least one origin")
 	}
 
+	s3Config, err := LoadS3()
+	if err != nil {
+		return Config{}, err
+	}
+
 	return Config{
 		HTTPAddr:            ":" + strconv.Itoa(portNumber),
 		DatabaseURL:         databaseURL.String(),
 		JWTSecret:           []byte(secret),
 		AccessTokenLifetime: tokenLifetime,
 		AllowedOrigins:      origins,
+		S3:                  s3Config,
 	}, nil
+}
+
+// LoadS3 reads and validates object store settings without requiring API or database settings.
+func LoadS3() (S3, error) {
+	cfg := S3{
+		Endpoint:        os.Getenv("S3_ENDPOINT"),
+		Region:          envOr("S3_REGION", "us-east-1"),
+		Bucket:          os.Getenv("S3_BUCKET"),
+		AccessKeyID:     os.Getenv("S3_ACCESS_KEY_ID"),
+		SecretAccessKey: os.Getenv("S3_SECRET_ACCESS_KEY"),
+		UsePathStyle:    os.Getenv("S3_ENDPOINT") != "",
+	}
+	if cfg.Bucket == "" {
+		return S3{}, fmt.Errorf("S3_BUCKET must be set")
+	}
+	if (cfg.AccessKeyID == "") != (cfg.SecretAccessKey == "") {
+		return S3{}, fmt.Errorf("S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must either both be set or both be empty")
+	}
+	if raw := os.Getenv("S3_USE_PATH_STYLE"); raw != "" {
+		usePathStyle, err := strconv.ParseBool(raw)
+		if err != nil {
+			return S3{}, fmt.Errorf("S3_USE_PATH_STYLE must be true or false")
+		}
+		cfg.UsePathStyle = usePathStyle
+	}
+	return cfg, nil
 }
 
 func envOr(key, fallback string) string {

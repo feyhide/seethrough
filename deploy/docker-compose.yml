@@ -36,7 +36,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.local}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.local}
-      MINIO_BUCKET: ${MINIO_BUCKET:-seethrough-media}
+      MINIO_BUCKET: ${S3_BUCKET:-seethrough-media}
     volumes:
       - ./minio-init.sh:/init/minio-init.sh:ro
       - ./cors.json:/init/cors.json:ro
@@ -70,10 +70,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.local}
       POSTGRES_SSLMODE: disable
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env.local}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.local}
-      MINIO_BUCKET: ${MINIO_BUCKET:-seethrough-media}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-seethrough-media}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in .env.local}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in .env.local}
+      S3_USE_PATH_STYLE: ${S3_USE_PATH_STYLE:-true}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
       JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}

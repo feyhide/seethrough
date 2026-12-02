@@ -14,6 +14,11 @@ func setRequiredEnvironment(t *testing.T) {
 	t.Setenv("HTTP_PORT", "8081")
 	t.Setenv("JWT_ACCESS_TTL", "20m")
 	t.Setenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173, http://127.0.0.1:5173")
+	t.Setenv("S3_BUCKET", "seethrough-media")
+	t.Setenv("S3_ENDPOINT", "http://127.0.0.1:9000")
+	t.Setenv("S3_ACCESS_KEY_ID", "minio-user")
+	t.Setenv("S3_SECRET_ACCESS_KEY", "minio-password")
+	t.Setenv("S3_USE_PATH_STYLE", "true")
 }
 
 func TestLoadBuildsEscapedDatabaseURL(t *testing.T) {
@@ -37,6 +42,9 @@ func TestLoadBuildsEscapedDatabaseURL(t *testing.T) {
 	}
 	if len(config.AllowedOrigins) != 2 {
 		t.Fatalf("got %d allowed origins, want 2", len(config.AllowedOrigins))
+	}
+	if config.S3.Bucket != "seethrough-media" || !config.S3.UsePathStyle {
+		t.Fatalf("unexpected S3 settings: %+v", config.S3)
 	}
 }
 
