@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { channels, networkProfiles, qualities, videos } from '../../data/catalog.js'
-import { getPlayback } from '../../lib/api/videos.js'
+import { endPlaybackSession, getPlayback, recordPlaybackEvents, startPlaybackSession } from '../../lib/api/videos.js'
 import Icon from '../../components/ui/Icon.jsx'
 import { ChannelAvatar, Thumbnail } from '../../components/ui/Brand.jsx'
 
@@ -50,27 +50,95 @@ function ThroughputChart({ history }) {
   return <canvas ref={canvasRef} height="160" />
 }
 
-function DashVideo({ manifestUrl, title, onError }) {
+function DashVideo({ videoId, manifestUrl, title, onError }) {
   const videoRef = useRef(null)
 
   useEffect(() => {
     let active = true
     let player
+    let sessionId = ''
+    let flushPromise = null
+    let shouldEndSession = false
+    let sessionEnded = false
+    let pendingEvents = []
+
+    const flushEvents = () => {
+      if (!sessionId || !pendingEvents.length) return flushPromise || Promise.resolve()
+      if (flushPromise) return flushPromise
+      const batch = pendingEvents.splice(0, 100)
+      flushPromise = recordPlaybackEvents(sessionId, batch).catch(() => {
+        pendingEvents = [...batch, ...pendingEvents].slice(-100)
+      }).finally(() => { flushPromise = null })
+      return flushPromise
+    }
+
+    const closeSession = () => {
+      shouldEndSession = true
+      if (!sessionId || sessionEnded) return
+      sessionEnded = true
+      void flushEvents().finally(() => endPlaybackSession(sessionId).catch(() => {}))
+    }
+
+    const queueEvent = (kind, qualityKbps = null) => {
+      const videoElement = videoRef.current
+      if (!videoElement) return
+      let estimate = null
+      let buffer = null
+      try {
+        const measuredEstimate = player?.getAverageThroughput('video')
+        const measuredBuffer = player?.getBufferLength('video')
+        if (Number.isFinite(measuredEstimate) && measuredEstimate > 0) estimate = measuredEstimate
+        if (Number.isFinite(measuredBuffer) && measuredBuffer >= 0) buffer = measuredBuffer
+      } catch {
+        // Events can arrive before dash.js has initialized its metrics.
+      }
+      pendingEvents.push({
+        time_ms: Math.round(videoElement.currentTime * 1000),
+        kind,
+        ...(qualityKbps ? { quality_kbps: qualityKbps } : {}),
+        ...(estimate !== null ? { estimated_bandwidth_kbps: estimate } : {}),
+        ...(buffer !== null ? { buffer_seconds: buffer } : {}),
+      })
+      if (pendingEvents.length >= 10) void flushEvents()
+    }
+
+    const flushTimer = window.setInterval(() => {
+      if (videoRef.current && !videoRef.current.paused && !videoRef.current.ended && videoRef.current.readyState >= 2) {
+        const quality = player?.getCurrentRepresentationForType('video')?.bitrateInKbit
+        queueEvent('sample', Number.isFinite(quality) ? Math.round(quality) : null)
+      }
+      void flushEvents()
+    }, 10000)
+
     import('dashjs').then(({ MediaPlayer }) => {
       if (!active || !videoRef.current) return
       player = MediaPlayer().create()
+      player.on(MediaPlayer.events.QUALITY_CHANGE_RENDERED, event => {
+        if (event.mediaType === 'video') queueEvent('quality_change', Math.round(event.newRepresentation.bitrateInKbit))
+      })
+      player.on(MediaPlayer.events.PLAYBACK_STALLED, () => queueEvent('stall'))
+      player.on(MediaPlayer.events.PLAYBACK_PLAYING, () => queueEvent('resume'))
+      player.on(MediaPlayer.events.PLAYBACK_ENDED, closeSession)
       player.on(MediaPlayer.events.ERROR, event => {
         onError(event?.error?.message || 'The DASH stream could not be loaded.')
       })
       player.initialize(videoRef.current, manifestUrl, false)
+      void startPlaybackSession(videoId).then(result => {
+        if (!result?.session_id) return
+        sessionId = result.session_id
+        if (!active || shouldEndSession) return closeSession()
+        void flushEvents()
+      }).catch(() => {})
     }).catch(() => {
       if (active) onError('The DASH player could not be initialized.')
     })
     return () => {
       active = false
+      window.clearInterval(flushTimer)
       player?.destroy()
+      closeSession()
     }
-  }, [manifestUrl, onError])
+  }, [videoId, manifestUrl, onError])
 
   return <video ref={videoRef} className="uploaded-video" controls playsInline aria-label={title} />
 }
@@ -184,7 +252,7 @@ export default function WatchPage() {
 
   return <section className="view on"><div className="watch">
     <div>
-      <div className="player">{isUploaded ? <DashVideo manifestUrl={uploadedPlayback.manifest_url} title={video.title} onError={setPlayerError} /> : <><div className="scene"><Thumbnail video={video} bare /></div>
+      <div className="player">{isUploaded ? <DashVideo videoId={video.id} manifestUrl={uploadedPlayback.manifest_url} title={video.title} onError={setPlayerError} /> : <><div className="scene"><Thumbnail video={video} bare /></div>
         <div className="hud"><b>dash.js</b><br />quality&nbsp;&nbsp; {quality.name}<br />bw est.&nbsp;&nbsp; {Math.round(stats.estimate)} kbps<br />buffer&nbsp;&nbsp;&nbsp; {stats.buffer.toFixed(1)} s<br />switches&nbsp; {stats.switches} &nbsp; stalls {stats.stalls}</div>
         {stats.buffer < 0.1 && <div className="stall on"><div><div className="spin" />Buffering</div></div>}
         <div className="ctrl"><div className="seek"><div className="buf" style={{ width: `${Math.min(100, 32 + stats.buffer * 2.2)}%` }} /><div className="pos" style={{ width: `${2 + stats.time / 60 * 30}%` }} /></div>

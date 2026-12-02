@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"path"
@@ -35,6 +37,10 @@ type videoRepository interface {
 	ListByOwner(context.Context, string) ([]videos.Video, error)
 	GetPlayback(context.Context, string) (videos.PlaybackVideo, bool, error)
 	ListCatalog(context.Context, int) ([]videos.CatalogVideo, error)
+	CreatePlaybackSession(context.Context, string, string) (string, bool, error)
+	AddPlaybackEvents(context.Context, string, []videos.PlaybackEvent) error
+	EndPlaybackSession(context.Context, string) error
+	ListPlaybackSummaries(context.Context, int) ([]videos.PlaybackSummary, error)
 }
 
 // VideoHandler serves video upload, listing, and playback requests.
@@ -60,6 +66,30 @@ type catalogResponse struct {
 	DurationSeconds int       `json:"duration_seconds"`
 	CreatedAt       time.Time `json:"created_at"`
 	ThumbnailURL    string    `json:"thumbnail_url"`
+}
+
+type playbackEventInput struct {
+	TimeMS   int64    `json:"time_ms"`
+	Kind     string   `json:"kind"`
+	Quality  *int     `json:"quality_kbps"`
+	Estimate *float64 `json:"estimated_bandwidth_kbps"`
+	Buffer   *float64 `json:"buffer_seconds"`
+}
+
+type playbackEventsInput struct {
+	Events []playbackEventInput `json:"events"`
+}
+
+type playbackEventResponse struct {
+	SessionID       string    `json:"session_id"`
+	VideoID         string    `json:"video_id"`
+	Title           string    `json:"title"`
+	NetworkProfile  string    `json:"network_profile"`
+	StartedAt       time.Time `json:"started_at"`
+	DurationSeconds int       `json:"duration_seconds"`
+	AverageBitrate  int       `json:"average_bitrate_kbps"`
+	Switches        int       `json:"switches"`
+	Stalls          int       `json:"stalls"`
 }
 
 // Playback returns a ready video's public manifest URL and basic metadata.
@@ -124,6 +154,117 @@ func (h *VideoHandler) PlaybackThumbnail(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, object.Body)
+}
+
+// StartPlaybackSession records an anonymous session for a ready video.
+func (h *VideoHandler) StartPlaybackSession(w http.ResponseWriter, r *http.Request) {
+	profile := "browser"
+	if r.ContentLength != 0 {
+		var input struct {
+			NetworkProfile string `json:"network_profile"`
+		}
+		if err := decodeTelemetryJSON(w, r, &input, 1024); err != nil {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_input", Message: "invalid playback session details"}})
+			return
+		}
+		if input.NetworkProfile != "" {
+			profile = input.NetworkProfile
+		}
+	}
+	if len(profile) > 32 || !validNetworkProfile(profile) {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_input", Message: "unsupported network profile"}})
+		return
+	}
+	sessionID, found, err := h.repository.CreatePlaybackSession(r.Context(), chi.URLParam(r, "videoID"), profile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not start playback session"}})
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: errorDetail{Code: "video_unavailable", Message: "this video is not ready to play"}})
+		return
+	}
+	writeData(w, http.StatusCreated, map[string]string{"session_id": sessionID})
+}
+
+// RecordPlaybackEvents stores a bounded batch of QoE observations.
+func (h *VideoHandler) RecordPlaybackEvents(w http.ResponseWriter, r *http.Request) {
+	var input playbackEventsInput
+	if err := decodeTelemetryJSON(w, r, &input, 64<<10); err != nil || len(input.Events) == 0 || len(input.Events) > 100 {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_input", Message: "send between 1 and 100 playback events"}})
+		return
+	}
+	events := make([]videos.PlaybackEvent, 0, len(input.Events))
+	for _, event := range input.Events {
+		if event.TimeMS < 0 || event.TimeMS > 24*60*60*1000 ||
+			(event.Kind != "quality_change" && event.Kind != "stall" && event.Kind != "resume" && event.Kind != "sample") ||
+			(event.Quality != nil && (*event.Quality < 0 || *event.Quality > 100000)) ||
+			(event.Estimate != nil && (math.IsNaN(*event.Estimate) || math.IsInf(*event.Estimate, 0) || *event.Estimate < 0 || *event.Estimate > 1000000)) ||
+			(event.Buffer != nil && (math.IsNaN(*event.Buffer) || math.IsInf(*event.Buffer, 0) || *event.Buffer < 0 || *event.Buffer > 3600)) {
+			writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_input", Message: "a playback event contains invalid measurements"}})
+			return
+		}
+		events = append(events, videos.PlaybackEvent{
+			TimeMS: event.TimeMS, Kind: event.Kind, Quality: event.Quality,
+			Estimate: event.Estimate, Buffer: event.Buffer,
+		})
+	}
+	if err := h.repository.AddPlaybackEvents(r.Context(), chi.URLParam(r, "sessionID"), events); err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not record playback events"}})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// EndPlaybackSession records the end of a playback session.
+func (h *VideoHandler) EndPlaybackSession(w http.ResponseWriter, r *http.Request) {
+	if err := h.repository.EndPlaybackSession(r.Context(), chi.URLParam(r, "sessionID")); err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not end playback session"}})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// PlaybackSummaries returns recent anonymous playback metrics for the Network Lab.
+func (h *VideoHandler) PlaybackSummaries(w http.ResponseWriter, r *http.Request) {
+	items, err := h.repository.ListPlaybackSummaries(r.Context(), 20)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not load playback sessions"}})
+		return
+	}
+	response := make([]playbackEventResponse, 0, len(items))
+	for _, item := range items {
+		response = append(response, playbackEventResponse{
+			SessionID: item.SessionID, VideoID: item.VideoID, Title: item.Title,
+			NetworkProfile: item.NetworkProfile, StartedAt: item.StartedAt,
+			DurationSeconds: item.DurationSeconds, AverageBitrate: item.AverageBitrate,
+			Switches: item.Switches, Stalls: item.Stalls,
+		})
+	}
+	writeData(w, http.StatusOK, response)
+}
+
+func decodeTelemetryJSON(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return errors.New("request must contain one JSON object")
+	}
+	return nil
+}
+
+func validNetworkProfile(profile string) bool {
+	switch profile {
+	case "browser", "stable", "drop", "recovery", "lossy", "custom", "unknown":
+		return true
+	default:
+		return false
+	}
 }
 
 // PlaybackAsset streams a ready video's manifest or a sibling DASH asset.

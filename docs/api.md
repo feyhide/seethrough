@@ -74,4 +74,20 @@ Streams the manifest or a sibling DASH asset from object storage. The manifest u
 
 Streams the generated JPEG thumbnail for a ready video.
 
+### `POST /api/playback/{videoID}/sessions`
+
+Creates an anonymous telemetry session for a ready video. The optional `network_profile` value is one of `browser`, `stable`, `drop`, `recovery`, `lossy`, `custom`, or `unknown`.
+
+### `POST /api/playback/sessions/{sessionID}/events`
+
+Accepts a JSON `events` array of up to 100 playback observations. Supported event kinds are `sample`, `quality_change`, `stall`, and `resume`. `quality_kbps` records the selected rendition bitrate; estimated throughput and buffer measurements are optional.
+
+### `POST /api/playback/sessions/{sessionID}/end`
+
+Marks the session complete. Event batches are limited to 64 KB and measurements are range checked.
+
+### `GET /api/telemetry/sessions`
+
+Returns up to 20 recent anonymous sessions with average selected bitrate, quality switches, stall count, and duration for the Network Lab.
+
 Requests from the configured frontend origins are allowed by the API's CORS middleware. Send `Authorization: Bearer <token>` to authenticated routes.

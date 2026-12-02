@@ -1,4 +1,4 @@
-import { apiUrlFor, requestAuthorized, requestPublic, uploadMultipart } from './client.js'
+import { apiUrlFor, requestAuthorized, requestJson, requestPublic, uploadMultipart } from './client.js'
 
 export async function listVideos(token) {
   const videos = await requestAuthorized('/api/videos', token)
@@ -37,6 +37,24 @@ export async function listCatalogVideos() {
     thumbnailUrl: apiUrlFor(item.thumbnail_url),
     uploaded: true,
   }))
+}
+
+export async function startPlaybackSession(videoId) {
+  return requestJson(`/api/playback/${encodeURIComponent(videoId)}/sessions`, { network_profile: 'browser' })
+}
+
+export async function recordPlaybackEvents(sessionId, events) {
+  return requestJson(`/api/playback/sessions/${encodeURIComponent(sessionId)}/events`, { events })
+}
+
+export async function endPlaybackSession(sessionId) {
+  return requestJson(`/api/playback/sessions/${encodeURIComponent(sessionId)}/end`, {})
+}
+
+export async function listPlaybackSessions() {
+  const items = await requestPublic('/api/telemetry/sessions')
+  if (!Array.isArray(items)) throw new Error('The API returned unexpected playback sessions.')
+  return items
 }
 
 function formatDuration(seconds) {

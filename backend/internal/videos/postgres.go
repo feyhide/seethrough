@@ -49,6 +49,28 @@ type CatalogVideo struct {
 	ThumbnailKey    string
 }
 
+// PlaybackEvent records a bounded QoE observation from the DASH player.
+type PlaybackEvent struct {
+	TimeMS     int64
+	Kind       string
+	Quality    *int
+	Estimate   *float64
+	Buffer     *float64
+}
+
+// PlaybackSummary contains aggregated metrics for a recent playback session.
+type PlaybackSummary struct {
+	SessionID       string
+	VideoID         string
+	Title           string
+	NetworkProfile  string
+	StartedAt       time.Time
+	DurationSeconds int
+	AverageBitrate  int
+	Switches        int
+	Stalls          int
+}
+
 // Rendition describes a generated video quality stored for playback.
 type Rendition struct {
 	Label       string
@@ -73,6 +95,10 @@ type Repository interface {
 	ListByOwner(context.Context, string) ([]Video, error)
 	GetPlayback(context.Context, string) (PlaybackVideo, bool, error)
 	ListCatalog(context.Context, int) ([]CatalogVideo, error)
+	CreatePlaybackSession(context.Context, string, string) (string, bool, error)
+	AddPlaybackEvents(context.Context, string, []PlaybackEvent) error
+	EndPlaybackSession(context.Context, string) error
+	ListPlaybackSummaries(context.Context, int) ([]PlaybackSummary, error)
 }
 
 // PostgresRepository stores videos in Postgres.
@@ -201,6 +227,99 @@ func (r *PostgresRepository) ListCatalog(ctx context.Context, limit int) ([]Cata
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate public video catalog: %w", err)
+	}
+	return items, nil
+}
+
+// CreatePlaybackSession starts telemetry for a ready, public video.
+func (r *PostgresRepository) CreatePlaybackSession(ctx context.Context, videoID, profile string) (string, bool, error) {
+	const query = `
+		INSERT INTO playback_sessions (video_id, network_profile)
+		SELECT id, $2 FROM videos
+		WHERE id::text = $1 AND status = 'ready' AND mpd_key IS NOT NULL
+		RETURNING id::text
+	`
+	var sessionID string
+	err := r.pool.QueryRow(ctx, query, videoID, profile).Scan(&sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("create playback session: %w", err)
+	}
+	return sessionID, true, nil
+}
+
+// AddPlaybackEvents stores up to 100 validated observations as one transaction.
+func (r *PostgresRepository) AddPlaybackEvents(ctx context.Context, sessionID string, events []PlaybackEvent) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin playback event batch: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, event := range events {
+		result, err := tx.Exec(ctx, `
+			INSERT INTO playback_events (session_id, t_ms, kind, quality, est_bw_kbps, buffer_s)
+			SELECT id, $2, $3, $4, $5, $6 FROM playback_sessions
+			WHERE id::text = $1 AND ended_at IS NULL
+		`, sessionID, event.TimeMS, event.Kind, event.Quality, event.Estimate, event.Buffer)
+		if err != nil {
+			return fmt.Errorf("insert playback event: %w", err)
+		}
+		if result.RowsAffected() != 1 {
+			return errors.New("playback session does not exist or has ended")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit playback event batch: %w", err)
+	}
+	return nil
+}
+
+// EndPlaybackSession marks a session ended without changing a prior end time.
+func (r *PostgresRepository) EndPlaybackSession(ctx context.Context, sessionID string) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE playback_sessions SET ended_at = COALESCE(ended_at, now())
+		WHERE id::text = $1
+	`, sessionID)
+	if err != nil {
+		return fmt.Errorf("end playback session: %w", err)
+	}
+	return nil
+}
+
+// ListPlaybackSummaries returns recent anonymous QoE summaries for the Network Lab.
+func (r *PostgresRepository) ListPlaybackSummaries(ctx context.Context, limit int) ([]PlaybackSummary, error) {
+	const query = `
+		SELECT session.id::text, video.id::text, video.title, session.network_profile,
+		       session.started_at,
+		       GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(session.ended_at, now()) - session.started_at)))::int,
+		       COALESCE(AVG(event.quality) FILTER (WHERE event.kind = 'sample' AND event.quality IS NOT NULL), 0)::int,
+		       COUNT(*) FILTER (WHERE event.kind = 'quality_change')::int,
+		       COUNT(*) FILTER (WHERE event.kind = 'stall')::int
+		FROM playback_sessions AS session
+		JOIN videos AS video ON video.id = session.video_id
+		LEFT JOIN playback_events AS event ON event.session_id = session.id
+		GROUP BY session.id, video.id
+		ORDER BY session.started_at DESC
+		LIMIT $1
+	`
+	rows, err := r.pool.Query(ctx, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list playback summaries: %w", err)
+	}
+	defer rows.Close()
+	items := make([]PlaybackSummary, 0)
+	for rows.Next() {
+		var item PlaybackSummary
+		if err := rows.Scan(&item.SessionID, &item.VideoID, &item.Title, &item.NetworkProfile,
+			&item.StartedAt, &item.DurationSeconds, &item.AverageBitrate, &item.Switches, &item.Stalls); err != nil {
+			return nil, fmt.Errorf("scan playback summary: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate playback summaries: %w", err)
 	}
 	return items, nil
 }
