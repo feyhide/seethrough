@@ -251,13 +251,29 @@ export default function WatchPage() {
     estimate: null,
     buffer: null,
   });
+  const [realHistory, setRealHistory] = useState([]);
   const [playing, setPlaying] = useState(true);
 
   useEffect(() => {
     setStats(initialStats());
     setRealMetrics({ quality: null, estimate: null, buffer: null });
+    setRealHistory([]);
     setPlaying(true);
   }, [videoId]);
+
+  // Build history for real metrics (uploaded videos)
+  useEffect(() => {
+    if (!realMetrics.estimate || !realMetrics.quality) return;
+    setRealHistory((prev) => {
+      const time = Date.now() / 1000;
+      const newEntry = {
+        time: time % 60,
+        estimate: realMetrics.estimate,
+        bitrate: realMetrics.quality,
+      };
+      return [...prev.slice(-239), newEntry];
+    });
+  }, [realMetrics]);
 
   useEffect(() => {
     let active = true;
@@ -412,8 +428,8 @@ export default function WatchPage() {
 
   // For demo videos, use simulated stats. For uploaded videos, use real dash.js metrics.
   const displayQuality = isUploaded
-    ? qualities.find((q) => q.bitrate <= (realMetrics.quality || 0)) ||
-      qualities[0]
+    ? qualities.find((q) => q.bitrate >= (realMetrics.quality || 0)) ||
+      qualities[qualities.length - 1]
     : qualities[stats.quality];
   const displayEstimate = isUploaded ? realMetrics.estimate : stats.estimate;
   const displayBuffer = isUploaded ? realMetrics.buffer : stats.buffer;
@@ -620,28 +636,30 @@ export default function WatchPage() {
               ))}
             </div>
           </div>
+          <div className="insp-s">
+            <div className="insp-h">
+              <span>Throughput</span>
+            </div>
+            <ThroughputChart
+              history={isUploaded ? realHistory : stats.history}
+            />
+            <div className="legend">
+              <span>
+                <i style={{ background: "var(--muted)" }} />
+                Bandwidth
+              </span>
+              <span>
+                <i style={{ background: "var(--text)", height: 3 }} />
+                Bitrate
+              </span>
+              <span>
+                <i style={{ background: "var(--warn)", height: 8 }} />
+                Stall
+              </span>
+            </div>
+          </div>
           {!isUploaded ? (
             <>
-              <div className="insp-s">
-                <div className="insp-h">
-                  <span>Throughput</span>
-                </div>
-                <ThroughputChart history={stats.history} />
-                <div className="legend">
-                  <span>
-                    <i style={{ background: "var(--muted)" }} />
-                    Bandwidth
-                  </span>
-                  <span>
-                    <i style={{ background: "var(--text)", height: 3 }} />
-                    Bitrate
-                  </span>
-                  <span>
-                    <i style={{ background: "var(--warn)", height: 8 }} />
-                    Stall
-                  </span>
-                </div>
-              </div>
               <div className="insp-s">
                 <div className="insp-h">
                   <span>Network profile</span>
