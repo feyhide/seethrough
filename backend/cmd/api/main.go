@@ -14,6 +14,7 @@ import (
 	"seethrough/backend/internal/config"
 	"seethrough/backend/internal/db"
 	"seethrough/backend/internal/httpapi"
+	"seethrough/backend/internal/social"
 	"seethrough/backend/internal/storage"
 	"seethrough/backend/internal/videos"
 )
@@ -45,9 +46,14 @@ func main() {
 	videoRepository := videos.NewPostgresRepository(pool)
 	videoHandler := httpapi.NewVideoHandler(videoRepository, objectStorage, authService)
 
+	likesRepo := social.NewPostgresRepository(pool)
+	subscriptionsRepo := social.NewPostgresSubscriptionRepository(pool)
+	historyRepo := social.NewPostgresHistoryRepository(pool)
+	socialHandler := httpapi.NewSocialHandler(likesRepo, subscriptionsRepo, historyRepo)
+
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(authService, cfg.AllowedOrigins, videoHandler),
+		Handler:           httpapi.NewRouter(authService, cfg.AllowedOrigins, videoHandler, socialHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

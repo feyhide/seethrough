@@ -8,7 +8,7 @@ import (
 )
 
 // NewRouter creates the HTTP router for health, authentication, and optional video routes.
-func NewRouter(authService authOperations, allowedOrigins []string, videoHandlers ...*VideoHandler) http.Handler {
+func NewRouter(authService authOperations, allowedOrigins []string, videoHandlers ...*VideoHandler, socialHandlers ...*SocialHandler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(cors(allowedOrigins))
 	router.Use(middleware.RequestID)
@@ -45,6 +45,18 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 			api.Get("/api/videos", videoHandler.List)
 			api.With(requireCreator).Post("/api/videos", videoHandler.Upload)
 			api.With(requireCreator).Post("/api/videos/{videoID}/retry", videoHandler.Retry)
+		})
+	}
+	if len(socialHandlers) > 0 && socialHandlers[0] != nil {
+		socialHandler := socialHandlers[0]
+		router.Group(func(api chi.Router) {
+			api.Use(requireAuthentication(videoHandlers[0].parser))
+			api.Post("/api/videos/{videoID}/like", socialHandler.ToggleLike)
+			api.Get("/api/videos/{videoID}/like-status", socialHandler.GetLikeStatus)
+			api.Get("/api/videos/{videoID}/likes", socialHandler.GetVideoLikes)
+			api.Post("/api/users/{userID}/subscribe", socialHandler.ToggleSubscription)
+			api.Get("/api/users/{userID}/subscription-status", socialHandler.GetSubscriptionStatus)
+			api.Get("/api/user/history", socialHandler.GetUserHistory)
 		})
 	}
 	return router

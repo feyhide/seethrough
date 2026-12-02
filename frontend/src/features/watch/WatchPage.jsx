@@ -12,6 +12,12 @@ import {
   recordPlaybackEvents,
   startPlaybackSession,
 } from "../../lib/api/videos.js";
+import {
+  getLikeStatus,
+  getSubscriptionStatus,
+  toggleLike,
+  toggleSubscription,
+} from "../../lib/api/social.js";
 import Icon from "../../components/ui/Icon.jsx";
 import { ChannelAvatar, Thumbnail } from "../../components/ui/Brand.jsx";
 
@@ -132,6 +138,18 @@ function ThroughputChart({ history }) {
       ).getPropertyValue("--text");
       context.lineWidth = 2;
       context.stroke();
+
+      // Draw stall markers
+      context.fillStyle = getComputedStyle(
+        document.documentElement,
+      ).getPropertyValue("--warn");
+      history.forEach((point) => {
+        if (point.stalled) {
+          const x = X(point.time);
+          const y = T;
+          context.fillRect(x - 1, y, 2, ph);
+        }
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [history]);
@@ -225,12 +243,14 @@ function DashVideo({ videoId, manifestUrl, title, onError, onMetrics }) {
           player?.getCurrentRepresentationForType("video")?.bitrateInKbit;
         const estimate = player?.getAverageThroughput("video");
         const buffer = player?.getBufferLength("video");
+        const stalled = Number.isFinite(buffer) && buffer <= 0.1;
         onMetrics({
           quality: Number.isFinite(quality) ? Math.round(quality) : null,
           estimate: Number.isFinite(estimate) ? estimate : null,
           buffer: Number.isFinite(buffer) ? buffer : null,
+          stalled,
         });
-      } catch {
+      } catch (error) {
         // Ignore errors during initialization
       }
     }, 250);
@@ -299,7 +319,7 @@ function formatDuration(seconds) {
 export default function WatchPage() {
   const { videoId } = useParams();
   const navigate = useNavigate();
-  const { toast } = useOutletContext();
+  const { toast, session } = useOutletContext();
   const videoIndex = videos.findIndex((video) => video.id === Number(videoId));
   const [uploadedPlayback, setUploadedPlayback] = useState(null);
   const [playbackLoading, setPlaybackLoading] = useState(videoIndex < 0);
@@ -311,15 +331,26 @@ export default function WatchPage() {
     quality: null,
     estimate: null,
     buffer: null,
+    stalled: false,
   });
   const [realHistory, setRealHistory] = useState([]);
   const [playing, setPlaying] = useState(true);
+  const [liked, setLiked] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
+  const [likeCount, setLikeCount] = useState(0);
 
   useEffect(() => {
     setStats(initialStats());
-    setRealMetrics({ quality: null, estimate: null, buffer: null });
+    setRealMetrics({
+      quality: null,
+      estimate: null,
+      buffer: null,
+      stalled: false,
+    });
     setRealHistory([]);
     setPlaying(true);
+    setLiked(false);
+    setSubscribed(false);
   }, [videoId]);
 
   // Build history for real metrics (uploaded videos)
@@ -332,6 +363,7 @@ export default function WatchPage() {
         time,
         estimate: realMetrics.estimate,
         bitrate: realMetrics.quality,
+        stalled: realMetrics.stalled,
       };
       return [...prev.slice(-239), newEntry];
     });
@@ -351,7 +383,21 @@ export default function WatchPage() {
     setPlaybackLoading(true);
     getPlayback(videoId)
       .then((playback) => {
-        if (active) setUploadedPlayback(playback);
+        if (active) {
+          setUploadedPlayback(playback);
+          // Fetch like and subscription status for uploaded videos
+          if (session?.token) {
+            getLikeStatus(session.token, videoId)
+              .then((isLiked) => {
+                if (active) setLiked(isLiked);
+              })
+              .catch(() => {});
+            if (playback.creator_name) {
+              // For now, we can't get subscription status without creator ID
+              // This would need to be added to the playback response
+            }
+          }
+        }
       })
       .catch((error) => {
         if (active) setPlaybackError(error.message);
@@ -362,7 +408,7 @@ export default function WatchPage() {
     return () => {
       active = false;
     };
-  }, [videoId, videoIndex]);
+  }, [videoId, videoIndex, session]);
 
   useEffect(() => {
     if (!playing || videoIndex < 0) return undefined;
@@ -477,7 +523,7 @@ export default function WatchPage() {
         id: uploadedPlayback.id,
         title: uploadedPlayback.title,
         channel: uploadedPlayback.creator_name || "Creator",
-        views: "—",
+        views: uploadedPlayback.view_count || 0,
         age: "Just uploaded",
         duration: formatDuration(uploadedPlayback.duration_seconds),
         poster: uploadedPlayback.title,
@@ -498,6 +544,39 @@ export default function WatchPage() {
   const displayQualityIndex = isUploaded
     ? qualities.findIndex((q) => q.bitrate === displayQuality.bitrate)
     : stats.quality;
+
+  async function handleLike() {
+    if (!session?.token) {
+      toast("Sign in to like videos");
+      return;
+    }
+    try {
+      const result = await toggleLike(session.token, videoId);
+      setLiked(result.liked);
+      toast(result.liked ? "Liked" : "Unliked");
+    } catch (error) {
+      toast("Could not update like status");
+    }
+  }
+
+  async function handleSubscribe() {
+    if (!session?.token) {
+      toast("Sign in to subscribe");
+      return;
+    }
+    // For demo videos, we don't have a real creator ID
+    if (videoIndex >= 0) {
+      toast("Subscriptions are only available for uploaded videos");
+      return;
+    }
+    try {
+      // We need the creator ID from the playback data
+      // For now, just show a toast
+      toast("Subscription feature requires creator ID in playback data");
+    } catch (error) {
+      toast("Could not update subscription");
+    }
+  }
 
   return (
     <section className="view on">
@@ -586,16 +665,13 @@ export default function WatchPage() {
                   : `${12 + videoIndex * 7}.4K subscribers`}
               </div>
             </div>
-            <button
-              className="btn primary sm"
-              onClick={() => toast("Subscribed")}
-            >
-              Subscribe
+            <button className="btn primary sm" onClick={handleSubscribe}>
+              {subscribed ? "Subscribed" : "Subscribe"}
             </button>
             <span style={{ flex: 1 }} />
-            <button className="btn" onClick={() => toast("Liked")}>
-              <Icon name="thumb" />
-              Like
+            <button className="btn" onClick={handleLike}>
+              <Icon name="thumb" filled={liked} />
+              {liked ? "Liked" : "Like"}
             </button>
             <button className="btn" onClick={() => toast("Link copied")}>
               <Icon name="share" />

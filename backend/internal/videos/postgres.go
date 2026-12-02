@@ -18,6 +18,8 @@ type Video struct {
 	OriginalSize    int64     `json:"original_size_bytes"`
 	CreatedAt       time.Time `json:"created_at"`
 	Error           string    `json:"error,omitempty"`
+	MPDKey          string    `json:"mpd_key,omitempty"`
+	ViewCount       int       `json:"view_count"`
 }
 
 // ProcessingJob contains the source information a worker needs to process a video.
@@ -36,6 +38,7 @@ type PlaybackVideo struct {
 	DurationSeconds int
 	ManifestKey     string
 	ThumbnailKey    string
+	ViewCount       int
 }
 
 // CatalogVideo contains public details for one completed upload.
@@ -100,6 +103,7 @@ type Repository interface {
 	AddPlaybackEvents(context.Context, string, []PlaybackEvent) error
 	EndPlaybackSession(context.Context, string) error
 	ListPlaybackSummaries(context.Context, int) ([]PlaybackSummary, error)
+	IncrementViewCount(context.Context, string) error
 }
 
 // PostgresRepository stores videos in Postgres.
@@ -186,7 +190,7 @@ func (r *PostgresRepository) Delete(ctx context.Context, ownerID, videoID string
 // ListByOwner returns the user's newest uploads first.
 func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([]Video, error) {
 	const query = `
-		SELECT id::text, title, status, original_size_bytes, created_at, COALESCE(error, '')
+		SELECT id::text, title, status, original_size_bytes, created_at, COALESCE(error, ''), COALESCE(mpd_key, ''), view_count
 		FROM videos
 		WHERE owner_id = $1
 		ORDER BY created_at DESC
@@ -200,7 +204,7 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 	videos := make([]Video, 0)
 	for rows.Next() {
 		var video Video
-		if err := rows.Scan(&video.ID, &video.Title, &video.Status, &video.OriginalSize, &video.CreatedAt, &video.Error); err != nil {
+		if err := rows.Scan(&video.ID, &video.Title, &video.Status, &video.OriginalSize, &video.CreatedAt, &video.Error, &video.MPDKey, &video.ViewCount); err != nil {
 			return nil, fmt.Errorf("scan video: %w", err)
 		}
 		videos = append(videos, video)
@@ -214,13 +218,13 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 // GetPlayback returns a video's playback metadata only after processing completes.
 func (r *PostgresRepository) GetPlayback(ctx context.Context, videoID string) (PlaybackVideo, bool, error) {
 	const query = `
-		SELECT video.id::text, video.title, users.display_name, video.duration_s, video.mpd_key, video.thumb_key
+		SELECT video.id::text, video.title, users.display_name, video.duration_s, video.mpd_key, video.thumb_key, video.view_count
 		FROM videos AS video
 		JOIN users ON users.id = video.owner_id
 		WHERE video.id::text = $1 AND video.status = 'ready' AND video.mpd_key IS NOT NULL
 	`
 	var video PlaybackVideo
-	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.CreatorName, &video.DurationSeconds, &video.ManifestKey, &video.ThumbnailKey)
+	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.CreatorName, &video.DurationSeconds, &video.ManifestKey, &video.ThumbnailKey, &video.ViewCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PlaybackVideo{}, false, nil
 	}
@@ -439,6 +443,15 @@ func (r *PostgresRepository) MarkFailed(ctx context.Context, videoID, message st
 func (r *PostgresRepository) ReleaseClaim(ctx context.Context, videoID string) error {
 	if _, err := r.pool.Exec(ctx, `UPDATE videos SET processing_started_at = NULL WHERE id = $1 AND status = 'processing'`, videoID); err != nil {
 		return fmt.Errorf("release video job: %w", err)
+	}
+	return nil
+}
+
+// IncrementViewCount increments the view count for a video.
+func (r *PostgresRepository) IncrementViewCount(ctx context.Context, videoID string) error {
+	_, err := r.pool.Exec(ctx, `UPDATE videos SET view_count = view_count + 1 WHERE id = $1`, videoID)
+	if err != nil {
+		return fmt.Errorf("increment view count: %w", err)
 	}
 	return nil
 }

@@ -57,6 +57,7 @@ type playbackResponse struct {
 	CreatorName     string `json:"creator_name"`
 	DurationSeconds int    `json:"duration_seconds"`
 	ManifestURL     string `json:"manifest_url"`
+	ViewCount       int    `json:"view_count"`
 }
 
 type catalogResponse struct {
@@ -105,9 +106,12 @@ func (h *VideoHandler) Playback(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, errorBody{Error: errorDetail{Code: "video_unavailable", Message: "this video is not ready to play"}})
 		return
 	}
+	// Increment view count on each fetch
+	_ = h.repository.IncrementViewCount(r.Context(), videoID)
 	writeData(w, http.StatusOK, playbackResponse{
 		ID: video.ID, Title: video.Title, CreatorName: video.CreatorName, DurationSeconds: video.DurationSeconds,
 		ManifestURL: "/api/playback/" + video.ID + "/assets/manifest.mpd",
+		ViewCount: video.ViewCount,
 	})
 }
 

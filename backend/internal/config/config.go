@@ -65,9 +65,9 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("JWT_SECRET must be at least %d bytes", minimumJWTSecretBytes)
 	}
 
-	tokenLifetime, err := time.ParseDuration(envOr("JWT_ACCESS_TTL", "15m"))
-	if err != nil || tokenLifetime <= 0 || tokenLifetime > 24*time.Hour {
-		return Config{}, fmt.Errorf("JWT_ACCESS_TTL must be a duration greater than zero and at most 24h")
+	tokenLifetime, err := time.ParseDuration(envOr("JWT_ACCESS_TTL", "168h"))
+	if err != nil || tokenLifetime <= 0 || tokenLifetime > 720*time.Hour {
+		return Config{}, fmt.Errorf("JWT_ACCESS_TTL must be a duration greater than zero and at most 720h (30 days)")
 	}
 
 	origins := splitOrigins(envOr("CORS_ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"))
