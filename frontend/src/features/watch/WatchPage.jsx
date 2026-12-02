@@ -44,33 +44,78 @@ function ThroughputChart({ history }) {
       const context = canvas.getContext("2d");
       context.scale(ratio, ratio);
       context.clearRect(0, 0, width, height);
+
+      const L = 34,
+        R = 4,
+        T = 8,
+        B = 20;
+      const pw = width - L - R;
+      const ph = height - T - B;
+
+      // Draw grid lines and Y-axis labels
+      context.font = "10px DM Mono, ui-monospace, monospace";
+      context.fillStyle = getComputedStyle(
+        document.documentElement,
+      ).getPropertyValue("--faint");
       context.strokeStyle = getComputedStyle(
         document.documentElement,
       ).getPropertyValue("--line");
-      for (let index = 0; index < 4; index += 1) {
-        const y = 8 + index * 42;
+      context.lineWidth = 1;
+      for (let i = 0; i <= 3; i++) {
+        const y = Math.round(T + (ph * i) / 3) + 0.5;
         context.beginPath();
-        context.moveTo(34, y);
-        context.lineTo(width - 4, y);
+        context.moveTo(L, y);
+        context.lineTo(width - R, y);
         context.stroke();
+        context.fillText(
+          ((6000 * (1 - i / 3)) / 1000).toFixed(0) + "M",
+          0,
+          y + 3,
+        );
       }
-      for (const [key, color, lineWidth] of [
-        ["estimate", "--muted", 1.25],
-        ["bitrate", "--text", 2],
-      ]) {
-        context.beginPath();
-        history.forEach((point, index) => {
-          const x = 34 + ((width - 38) * point.time) / 60;
-          const y = 8 + 126 * (1 - point[key] / 6000);
-          if (index === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        });
-        context.strokeStyle = getComputedStyle(
-          document.documentElement,
-        ).getPropertyValue(color);
-        context.lineWidth = lineWidth;
-        context.stroke();
+
+      // Map functions for X and Y coordinates
+      const X = (t) => L + pw * Math.min(1, t / 60);
+      const Y = (v) => T + ph * (1 - Math.min(1, v / 6000));
+
+      // Draw X-axis labels
+      for (let i = 0; i <= 4; i++) {
+        context.fillText(
+          Math.round((60 * i) / 4) + "s",
+          Math.min(width - 18, L + (pw * i) / 4 - (i ? 10 : 0)),
+          height - 4,
+        );
       }
+
+      if (!history.length) return;
+
+      // Draw bandwidth line
+      context.beginPath();
+      history.forEach((point, index) => {
+        const x = X(point.time);
+        const y = Y(point.estimate);
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.strokeStyle = getComputedStyle(
+        document.documentElement,
+      ).getPropertyValue("--muted");
+      context.lineWidth = 1.25;
+      context.stroke();
+
+      // Draw bitrate line
+      context.beginPath();
+      history.forEach((point, index) => {
+        const x = X(point.time);
+        const y = Y(point.bitrate);
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+      context.strokeStyle = getComputedStyle(
+        document.documentElement,
+      ).getPropertyValue("--text");
+      context.lineWidth = 2;
+      context.stroke();
     });
     return () => cancelAnimationFrame(frame);
   }, [history]);
