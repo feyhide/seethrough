@@ -1,0 +1,57 @@
+version: '3'
+dotenv: ['.env.local']
+
+tasks:
+  dev:
+    desc: Run the API and frontend in parallel
+    cmds:
+      - task --parallel dev:api dev:web
+
+  dev:api:
+    desc: Run the Go API
+    dir: backend
+    cmds:
+      - go run ./cmd/api
+
+  dev:web:
+    desc: Run the Vite frontend
+    dir: frontend
+    cmds:
+      - npm run dev
+
+  services:up:
+    desc: Start Postgres and MinIO with Docker Compose
+    cmds:
+      - docker compose --env-file .env.local -f deploy/docker-compose.yml up -d
+
+  services:down:
+    desc: Stop the local Postgres and MinIO services
+    cmds:
+      - docker compose --env-file .env.local -f deploy/docker-compose.yml down
+
+  build:
+    desc: Build the frontend and Go API
+    cmds:
+      - task: build:web
+      - task: build:api
+
+  build:web:
+    desc: Build the frontend for deployment
+    dir: frontend
+    cmds:
+      - npm run build
+
+  build:api:
+    desc: Compile the Go API
+    dir: backend
+    cmds:
+      - go build ./...
+
+  build-linux:
+    desc: Compile the Go API for Linux from Windows
+    dir: backend
+    env:
+      GOOS: linux
+      GOARCH: amd64
+    cmds:
+      - go build ./...

@@ -2,6 +2,16 @@
 
 An adaptive video streaming project, built around the supplied UI reference in `seethrough.html`.
 
+## Local setup
+
+See [docs/local-setup.md](docs/local-setup.md) for the Windows setup steps. Copy `.env.example` to `.env.local` and set local credentials before starting Compose.
+
+Start Postgres and MinIO:
+
+```powershell
+docker compose --env-file .env.local -f deploy/docker-compose.yml up -d
+```
+
 ## Run the frontend
 
 ```powershell
@@ -10,6 +20,8 @@ npm install
 npm run dev
 ```
 
-Vite serves the app at <http://127.0.0.1:5173/>. The original interactive reference is available at <http://127.0.0.1:4173/seethrough.html> while the local preview server is running.
+Vite serves the app at <http://127.0.0.1:5173/>. The original interactive reference is available at <http://127.0.0.1:4173/seethrough.html> while its preview server is running.
+
+Run the API with `task dev:api`; its initial health endpoint is <http://127.0.0.1:8080/healthz>. Run both local apps with `task dev` after installing Go, Node.js, and Task.
 
 The current frontend slice includes the responsive catalogue shell and navigation. Studio, playback, authentication, and Network Lab are being wired to the services as those parts are built.
