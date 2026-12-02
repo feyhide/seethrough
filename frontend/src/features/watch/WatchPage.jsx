@@ -265,9 +265,10 @@ export default function WatchPage() {
   useEffect(() => {
     if (!realMetrics.estimate || !realMetrics.quality) return;
     setRealHistory((prev) => {
-      const time = Date.now() / 1000;
+      const time =
+        prev.length > 0 ? (prev[prev.length - 1].time + 0.25) % 60 : 0;
       const newEntry = {
-        time: time % 60,
+        time,
         estimate: realMetrics.estimate,
         bitrate: realMetrics.quality,
       };
