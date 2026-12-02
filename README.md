@@ -25,3 +25,5 @@ Vite serves the app at <http://127.0.0.1:5173/>. The original interactive refere
 Run the API with `task dev:api`; its initial health endpoint is <http://127.0.0.1:8080/healthz>. Run both local apps with `task dev` after installing Go, Node.js, and Task.
 
 The current frontend slice includes the responsive catalogue shell and navigation. Studio, playback, authentication, and Network Lab are being wired to the services as those parts are built.
+
+Database schema changes live in numbered up/down files under `backend/migrations/`. See [docs/database.md](docs/database.md) for the tables and migration commands.

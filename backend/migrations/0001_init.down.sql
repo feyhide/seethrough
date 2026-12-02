@@ -1,0 +1,6 @@
+DROP TABLE IF EXISTS test_runs;
+DROP TABLE IF EXISTS playback_events;
+DROP TABLE IF EXISTS playback_sessions;
+DROP TABLE IF EXISTS renditions;
+DROP TABLE IF EXISTS videos;
+DROP TABLE IF EXISTS users;

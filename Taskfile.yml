@@ -29,6 +29,18 @@ tasks:
     cmds:
       - docker compose --env-file .env.local -f deploy/docker-compose.yml down
 
+  migrate:
+    desc: Apply pending Postgres migrations
+    dir: backend
+    cmds:
+      - go run ./cmd/migrate up
+
+  migrate:down:
+    desc: Roll back all Postgres migrations
+    dir: backend
+    cmds:
+      - go run ./cmd/migrate down
+
   build:
     desc: Build the frontend and Go API
     cmds:
