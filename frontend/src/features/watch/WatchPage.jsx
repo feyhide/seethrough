@@ -78,7 +78,7 @@ function ThroughputChart({ history }) {
   return <canvas ref={canvasRef} height="160" />;
 }
 
-function DashVideo({ videoId, manifestUrl, title, onError }) {
+function DashVideo({ videoId, manifestUrl, title, onError, onMetrics }) {
   const videoRef = useRef(null);
 
   useEffect(() => {
@@ -89,6 +89,7 @@ function DashVideo({ videoId, manifestUrl, title, onError }) {
     let shouldEndSession = false;
     let sessionEnded = false;
     let pendingEvents = [];
+    let metricsTimer;
 
     const flushEvents = () => {
       if (!sessionId || !pendingEvents.length)
@@ -156,6 +157,23 @@ function DashVideo({ videoId, manifestUrl, title, onError }) {
       void flushEvents();
     }, 10000);
 
+    metricsTimer = window.setInterval(() => {
+      if (!player || !onMetrics) return;
+      try {
+        const quality =
+          player?.getCurrentRepresentationForType("video")?.bitrateInKbit;
+        const estimate = player?.getAverageThroughput("video");
+        const buffer = player?.getBufferLength("video");
+        onMetrics({
+          quality: Number.isFinite(quality) ? Math.round(quality) : null,
+          estimate: Number.isFinite(estimate) ? estimate : null,
+          buffer: Number.isFinite(buffer) ? buffer : null,
+        });
+      } catch {
+        // Ignore errors during initialization
+      }
+    }, 250);
+
     import("dashjs")
       .then(({ MediaPlayer }) => {
         if (!active || !videoRef.current) return;
@@ -195,10 +213,11 @@ function DashVideo({ videoId, manifestUrl, title, onError }) {
     return () => {
       active = false;
       window.clearInterval(flushTimer);
+      window.clearInterval(metricsTimer);
       player?.destroy();
       closeSession();
     };
-  }, [videoId, manifestUrl, onError]);
+  }, [videoId, manifestUrl, onError, onMetrics]);
 
   return (
     <video
@@ -227,10 +246,16 @@ export default function WatchPage() {
   const [playerError, setPlayerError] = useState("");
   const [profileKey, setProfileKey] = useState("drop");
   const [stats, setStats] = useState(initialStats);
+  const [realMetrics, setRealMetrics] = useState({
+    quality: null,
+    estimate: null,
+    buffer: null,
+  });
   const [playing, setPlaying] = useState(true);
 
   useEffect(() => {
     setStats(initialStats());
+    setRealMetrics({ quality: null, estimate: null, buffer: null });
     setPlaying(true);
   }, [videoId]);
 
@@ -262,7 +287,7 @@ export default function WatchPage() {
   }, [videoId, videoIndex]);
 
   useEffect(() => {
-    if (!playing) return undefined;
+    if (!playing || videoIndex < 0) return undefined;
     const timer = window.setInterval(() => {
       setStats((current) => {
         if (current.time >= 60) return current;
@@ -349,7 +374,7 @@ export default function WatchPage() {
       });
     }, 250);
     return () => window.clearInterval(timer);
-  }, [playing, profileKey]);
+  }, [playing, profileKey, videoIndex]);
 
   if (videoIndex < 0 && playbackLoading)
     return (
@@ -384,7 +409,17 @@ export default function WatchPage() {
     typeof video.channel === "string"
       ? video.channel
       : channels[video.channel].name;
-  const quality = qualities[stats.quality];
+
+  // For demo videos, use simulated stats. For uploaded videos, use real dash.js metrics.
+  const displayQuality = isUploaded
+    ? qualities.find((q) => q.bitrate <= (realMetrics.quality || 0)) ||
+      qualities[0]
+    : qualities[stats.quality];
+  const displayEstimate = isUploaded ? realMetrics.estimate : stats.estimate;
+  const displayBuffer = isUploaded ? realMetrics.buffer : stats.buffer;
+  const displayQualityIndex = isUploaded
+    ? qualities.findIndex((q) => q.bitrate === displayQuality.bitrate)
+    : stats.quality;
 
   return (
     <section className="view on">
@@ -397,6 +432,7 @@ export default function WatchPage() {
                 manifestUrl={uploadedPlayback.manifest_url}
                 title={video.title}
                 onError={setPlayerError}
+                onMetrics={setRealMetrics}
               />
             ) : (
               <>
@@ -545,30 +581,38 @@ export default function WatchPage() {
             <dl className="kv">
               <div>
                 <dt>Quality</dt>
-                <dd className="big">{quality.name}</dd>
+                <dd className="big">{displayQuality.name}</dd>
               </div>
               <div>
                 <dt>Bandwidth estimate</dt>
-                <dd>{Math.round(stats.estimate)} kbps</dd>
+                <dd>
+                  {displayEstimate ? Math.round(displayEstimate) : "—"} kbps
+                </dd>
               </div>
               <div>
                 <dt>Buffer level</dt>
-                <dd>{stats.buffer.toFixed(1)} s</dd>
+                <dd>
+                  {displayBuffer !== null ? displayBuffer.toFixed(1) : "—"} s
+                </dd>
               </div>
-              <div>
-                <dt>Quality switches</dt>
-                <dd>{stats.switches}</dd>
-              </div>
-              <div>
-                <dt>Buffering events</dt>
-                <dd>{stats.stalls}</dd>
-              </div>
+              {!isUploaded && (
+                <>
+                  <div>
+                    <dt>Quality switches</dt>
+                    <dd>{stats.switches}</dd>
+                  </div>
+                  <div>
+                    <dt>Buffering events</dt>
+                    <dd>{stats.stalls}</dd>
+                  </div>
+                </>
+              )}
             </dl>
             <div className="seg">
               {qualities.map((item, index) => (
                 <div
                   key={item.name}
-                  className={`sg ${index === stats.quality ? "on" : ""}`}
+                  className={`sg ${index === displayQualityIndex ? "on" : ""}`}
                 >
                   {item.name}
                   <small>{item.bitrate} kbps</small>
@@ -576,74 +620,93 @@ export default function WatchPage() {
               ))}
             </div>
           </div>
-          <div className="insp-s">
-            <div className="insp-h">
-              <span>Throughput</span>
+          {!isUploaded ? (
+            <>
+              <div className="insp-s">
+                <div className="insp-h">
+                  <span>Throughput</span>
+                </div>
+                <ThroughputChart history={stats.history} />
+                <div className="legend">
+                  <span>
+                    <i style={{ background: "var(--muted)" }} />
+                    Bandwidth
+                  </span>
+                  <span>
+                    <i style={{ background: "var(--text)", height: 3 }} />
+                    Bitrate
+                  </span>
+                  <span>
+                    <i style={{ background: "var(--warn)", height: 8 }} />
+                    Stall
+                  </span>
+                </div>
+              </div>
+              <div className="insp-s">
+                <div className="insp-h">
+                  <span>Network profile</span>
+                </div>
+                <select
+                  className="sel"
+                  value={profileKey}
+                  onChange={(event) => {
+                    setProfileKey(event.target.value);
+                    setStats(initialStats());
+                  }}
+                >
+                  <option value="stable">Stable: 5 Mbps, low delay</option>
+                  <option value="drop">
+                    Bandwidth drop: 5 Mbps to 700 Kbps
+                  </option>
+                  <option value="recovery">Recovery: 700 Kbps to 3 Mbps</option>
+                  <option value="lossy">Delay and packet loss</option>
+                </select>
+                <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                  <button
+                    className="btn sm"
+                    onClick={() => setStats(initialStats())}
+                  >
+                    <Icon name="refresh" />
+                    Restart
+                  </button>
+                  <button className="btn sm" onClick={() => navigate("/lab")}>
+                    Open Network Lab
+                  </button>
+                </div>
+              </div>
+              <div className="insp-s">
+                <div className="insp-h">
+                  <span>Events</span>
+                </div>
+                <div className="log">
+                  {stats.logs.length
+                    ? stats.logs.map((item, index) => (
+                        <div
+                          key={`${item.time}-${index}`}
+                          className={
+                            { up: "u", down: "d", stall: "s" }[item.type]
+                          }
+                        >
+                          <b>{item.time.toFixed(1).padStart(4, "0")}s</b>
+                          {item.message}
+                        </div>
+                      ))
+                    : "Waiting for events"}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="insp-s">
+              <div className="insp-h">
+                <span>Network</span>
+              </div>
+              <p className="empty-state">
+                This video uses your actual network conditions. To simulate
+                different network profiles, open DevTools (F12) → Network tab →
+                Throttling dropdown and select a preset (e.g., "Slow 3G").
+              </p>
             </div>
-            <ThroughputChart history={stats.history} />
-            <div className="legend">
-              <span>
-                <i style={{ background: "var(--muted)" }} />
-                Bandwidth
-              </span>
-              <span>
-                <i style={{ background: "var(--text)", height: 3 }} />
-                Bitrate
-              </span>
-              <span>
-                <i style={{ background: "var(--warn)", height: 8 }} />
-                Stall
-              </span>
-            </div>
-          </div>
-          <div className="insp-s">
-            <div className="insp-h">
-              <span>Network profile</span>
-            </div>
-            <select
-              className="sel"
-              value={profileKey}
-              onChange={(event) => {
-                setProfileKey(event.target.value);
-                setStats(initialStats());
-              }}
-            >
-              <option value="stable">Stable: 5 Mbps, low delay</option>
-              <option value="drop">Bandwidth drop: 5 Mbps to 700 Kbps</option>
-              <option value="recovery">Recovery: 700 Kbps to 3 Mbps</option>
-              <option value="lossy">Delay and packet loss</option>
-            </select>
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button
-                className="btn sm"
-                onClick={() => setStats(initialStats())}
-              >
-                <Icon name="refresh" />
-                Restart
-              </button>
-              <button className="btn sm" onClick={() => navigate("/lab")}>
-                Open Network Lab
-              </button>
-            </div>
-          </div>
-          <div className="insp-s">
-            <div className="insp-h">
-              <span>Events</span>
-            </div>
-            <div className="log">
-              {stats.logs.length
-                ? stats.logs.map((item, index) => (
-                    <div
-                      key={`${item.time}-${index}`}
-                      className={{ up: "u", down: "d", stall: "s" }[item.type]}
-                    >
-                      <b>{item.time.toFixed(1).padStart(4, "0")}s</b>
-                      {item.message}
-                    </div>
-                  ))
-                : "Waiting for events"}
-            </div>
-          </div>
+          )}
         </aside>
       </div>
     </section>
