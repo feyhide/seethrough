@@ -1,0 +1,16 @@
+# JavaScript dependencies and generated output
+node_modules/
+**/node_modules/
+frontend/dist/
+
+# Local configuration and media data
+.env
+.env.*
+!.env.example
+data/
+*.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.vscode/
