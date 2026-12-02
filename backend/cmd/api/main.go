@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,24 +9,36 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"seethrough/backend/internal/auth"
+	"seethrough/backend/internal/config"
+	"seethrough/backend/internal/db"
+	"seethrough/backend/internal/httpapi"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	port := os.Getenv("HTTP_PORT")
-	if port == "" {
-		port = "8080"
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("load config", "error", err)
+		os.Exit(1)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-	})
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	pool, err := db.Open(startupCtx, cfg.DatabaseURL)
+	cancelStartup()
+	if err != nil {
+		logger.Error("connect to Postgres", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	authRepository := auth.NewPostgresRepository(pool)
+	authService := auth.NewService(authRepository, cfg.JWTSecret, cfg.AccessTokenLifetime)
 
 	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           mux,
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpapi.NewRouter(authService, cfg.AllowedOrigins),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

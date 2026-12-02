@@ -1,0 +1,64 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+// NewRouter creates the HTTP router for health and authentication endpoints.
+func NewRouter(authService authOperations, allowedOrigins []string) http.Handler {
+	router := chi.NewRouter()
+	router.Use(cors(allowedOrigins))
+	router.Use(middleware.RequestID)
+	router.Use(middleware.RealIP)
+	router.Use(middleware.Logger)
+	router.Use(middleware.Recoverer)
+
+	authHandler := NewAuthHandler(authService)
+	router.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeData(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, errorBody{Error: errorDetail{Code: "not_found", Message: "route not found"}})
+	})
+	router.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusMethodNotAllowed, errorBody{Error: errorDetail{Code: "method_not_allowed", Message: "method not allowed"}})
+	})
+	router.Route("/api/auth", func(api chi.Router) {
+		api.Post("/register", authHandler.Register)
+		api.Post("/login", authHandler.Login)
+	})
+	return router
+}
+
+func cors(allowedOrigins []string) func(http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		allowed[origin] = struct{}{}
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			_, isAllowed := allowed[origin]
+			if origin != "" {
+				w.Header().Add("Vary", "Origin")
+			}
+			if isAllowed {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			}
+			if r.Method == http.MethodOptions {
+				if origin != "" && !isAllowed {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

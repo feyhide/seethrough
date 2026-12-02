@@ -67,3 +67,15 @@ tasks:
       GOARCH: amd64
     cmds:
       - go build ./...
+
+  test:
+    desc: Run backend Go tests
+    dir: backend
+    cmds:
+      - go test ./... -race
+
+  lint:
+    desc: Run Go's static checks
+    dir: backend
+    cmds:
+      - go vet ./...
