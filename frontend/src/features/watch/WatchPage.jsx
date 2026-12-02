@@ -94,8 +94,16 @@ function ThroughputChart({ history }) {
       history.forEach((point, index) => {
         const x = X(point.time);
         const y = Y(point.estimate);
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
+        if (index === 0) {
+          context.moveTo(x, y);
+        } else if (point.time < history[index - 1].time) {
+          // Time wrapped around - start a new path
+          context.stroke();
+          context.beginPath();
+          context.moveTo(x, y);
+        } else {
+          context.lineTo(x, y);
+        }
       });
       context.strokeStyle = getComputedStyle(
         document.documentElement,
@@ -108,8 +116,16 @@ function ThroughputChart({ history }) {
       history.forEach((point, index) => {
         const x = X(point.time);
         const y = Y(point.bitrate);
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
+        if (index === 0) {
+          context.moveTo(x, y);
+        } else if (point.time < history[index - 1].time) {
+          // Time wrapped around - start a new path
+          context.stroke();
+          context.beginPath();
+          context.moveTo(x, y);
+        } else {
+          context.lineTo(x, y);
+        }
       });
       context.strokeStyle = getComputedStyle(
         document.documentElement,
@@ -715,7 +731,6 @@ export default function WatchPage() {
                   value={profileKey}
                   onChange={(event) => {
                     setProfileKey(event.target.value);
-                    setStats(initialStats());
                   }}
                 >
                   <option value="stable">Stable: 5 Mbps, low delay</option>
