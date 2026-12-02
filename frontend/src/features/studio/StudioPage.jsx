@@ -22,11 +22,13 @@ export default function StudioPage() {
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [processingVideoId, setProcessingVideoId] = useState(null)
   const [error, setError] = useState('')
   const inputRef = useRef(null)
 
   useEffect(() => {
     let active = true
+    let requestPending = false
     if (!session?.token) {
       setRows([])
       setLoading(false)
@@ -35,14 +37,38 @@ export default function StudioPage() {
     }
 
     setLoading(true)
-    setError('')
-    listVideos(session.token)
-      .then(items => { if (active) setRows(toRows(items)) })
-      .catch(requestError => { if (active) setError(requestError.message) })
-      .finally(() => { if (active) setLoading(false) })
+    async function refreshLibrary() {
+      if (requestPending) return
+      requestPending = true
+      try {
+        const items = await listVideos(session.token)
+        if (!active) return
+        setRows(toRows(items))
+        setError('')
+        const processed = items.find(item => item.id === processingVideoId)
+        if (processed?.status === 'ready') {
+          setCompletedSteps(uploadSteps.length)
+          setPipeline('Ready to stream')
+          setProcessingVideoId(null)
+          toast(`${processed.title} is ready to stream.`)
+        } else if (processed?.status === 'failed') {
+          setCompletedSteps(3)
+          setPipeline('Processing failed')
+          setError(processed.error || 'Video processing failed. Upload the file again to retry.')
+          setProcessingVideoId(null)
+        }
+      } catch (requestError) {
+        if (active) setError(requestError.message)
+      } finally {
+        requestPending = false
+        if (active) setLoading(false)
+      }
+    }
+    void refreshLibrary()
+    const poll = window.setInterval(() => { void refreshLibrary() }, 5000)
 
-    return () => { active = false }
-  }, [session])
+    return () => { active = false; window.clearInterval(poll) }
+  }, [session, processingVideoId, toast])
 
   async function handleUpload(file) {
     if (!file) return
@@ -73,8 +99,9 @@ export default function StudioPage() {
         ...current.filter(row => row.id !== createdVideo.id),
       ])
       setCompletedSteps(3)
-      setPipeline('Original stored · awaiting processing')
-      toast('Upload saved. Transcoding will be available when the worker is connected.')
+      setProcessingVideoId(createdVideo.id)
+      setPipeline('Original stored · transcoding')
+      toast('Upload saved. Creating adaptive streams now.')
     } catch (requestError) {
       setError(requestError.message)
       setPipeline('Upload failed')
@@ -101,23 +128,23 @@ export default function StudioPage() {
   }
 
   return <section className="view on">
-    <div className="page-h"><div className="eyebrow" style={{ marginBottom: 14 }}>Studio</div><h1>Your videos</h1><p>Upload MP4 originals to your account. Transcoding into adaptive streams will be connected next.</p></div>
+    <div className="page-h"><div className="eyebrow" style={{ marginBottom: 14 }}>Studio</div><h1>Your videos</h1><p>Upload MP4 originals to your account and create adaptive streams for playback.</p></div>
     <div className="kpis"><div className="kpi"><label>Total</label><b>{total}</b></div><div className="kpi"><label>Ready</label><b>{ready}</b></div><div className="kpi"><label>Processing</label><b>{processing}</b></div><div className="kpi"><label>Failed</label><b>{failed}</b></div></div>
     <div className="studio-top">
       <button className="drop" disabled={uploading} onClick={chooseFile} onDragOver={event => event.preventDefault()} onDrop={dropFile}>
         <Icon name="upload" />
         <h3>{uploading ? `Uploading your video… ${uploadProgress}%` : 'Drag an MP4 here, or click to browse'}</h3>
-        <p>{canUpload ? 'Stores the original MP4 in your account. Video transcoding will be added after the processing worker is connected.' : session ? 'A creator account is required to upload videos.' : 'Sign in with a creator account to upload videos.'}</p>
+        <p>{canUpload ? 'Stores the original MP4, then creates 360p, 480p and 720p MPEG-DASH renditions.' : session ? 'A creator account is required to upload videos.' : 'Sign in with a creator account to upload videos.'}</p>
         {uploading && <div className="upload-track"><i style={{ width: `${uploadProgress}%` }} /></div>}
         <div className="tags"><span>.mp4</span><span>up to 2 GB</span><span>stored in S3</span></div>
         <input ref={inputRef} type="file" accept="video/mp4,.mp4" hidden onChange={event => { void handleUpload(event.target.files[0]); event.target.value = '' }} />
       </button>
-      <div><div className="insp-h"><span>Processing pipeline</span><span style={{ textTransform: 'none', letterSpacing: 0 }}>{pipeline}</span></div><div className="steps">{uploadSteps.map((text, index) => <div key={text} className={`step ${index < completedSteps ? 'done' : index === 3 ? 'blocked' : index === completedSteps ? 'run' : ''}`}><i>{index < completedSteps ? '✓' : index === 3 ? '—' : String(index + 1).padStart(2, '0')}</i>{text}</div>)}</div></div>
+      <div><div className="insp-h"><span>Processing pipeline</span><span style={{ textTransform: 'none', letterSpacing: 0 }}>{pipeline}</span></div><div className="steps">{uploadSteps.map((text, index) => <div key={text} className={`step ${index < completedSteps ? 'done' : index === 3 && processingVideoId ? 'run' : index === 3 && completedSteps < 4 ? 'blocked' : index === completedSteps ? 'run' : ''}`}><i>{index < completedSteps ? '✓' : index === 3 && completedSteps < 4 ? '—' : String(index + 1).padStart(2, '0')}</i>{text}</div>)}</div></div>
     </div>
     {error && <p className="auth-error" role="alert">{error}</p>}
     <h2 className="sec">Library</h2>
     <div className="table-wrap"><table><thead><tr><th>Video</th><th>Status</th><th>Renditions</th><th>Uploaded</th><th>Views</th><th /></tr></thead><tbody>
-      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.title}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Processing'}</span></td><td className="m">{row.status === 'processing' ? 'Awaiting worker' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td /></tr>)}
+      {rows.map(row => <tr key={row.id}><td><div className="tcell"><Thumbnail video={videos[row.videoIndex]} bare /><span>{row.title}{row.status === 'failed' && <small className="studio-row-error">{row.error || 'Video processing failed. Upload the file again to retry.'}</small>}</span></div></td><td><span className={`st ${row.status === 'ready' ? 'ok' : row.status === 'failed' ? 'bad' : 'warn'}`}><i />{row.status === 'ready' ? 'Ready' : row.status === 'failed' ? 'Failed' : 'Transcoding'}</span></td><td className="m">{row.status === 'processing' ? 'Creating streams' : row.status === 'ready' ? '360 · 480 · 720' : '—'}</td><td className="m" style={{ color: 'var(--muted)' }}>{row.uploaded}</td><td className="m">—</td><td /></tr>)}
     </tbody></table>{loading && <p className="empty-state">Loading your library…</p>}{!loading && rows.length === 0 && !error && <p className="empty-state">Your uploaded videos will appear here.</p>}</div>
   </section>
 }

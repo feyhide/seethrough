@@ -54,7 +54,7 @@ Returns the signed-in user's videos, newest first:
 
 ### `POST /api/videos`
 
-Send `multipart/form-data` with one `file` field containing an MP4 no larger than 2 GB. The optional `title` field defaults to the filename. The API stores the original file in the configured S3-compatible bucket and saves its metadata in Postgres. A successful response is `201` with the new video object. Its status is `processing`; the transcoding worker and DASH packaging are not connected yet.
+Send `multipart/form-data` with one `file` field containing an MP4 no larger than 2 GB. The optional `title` field defaults to the filename. The API stores the original file in the configured S3-compatible bucket and saves its metadata in Postgres. A successful response is `201` with the new video object. The worker then validates the source, creates a thumbnail and 360p/480p/720p MPEG-DASH outputs, and marks the record `ready`. The generated assets are stored in the configured bucket; an HTTP playback delivery route is a separate upcoming integration.
 
 Errors include `401 unauthorized` for missing/expired tokens, `403 creator_required` for viewer accounts, `400 invalid_upload` for invalid files, and `413 upload_too_large` for files over the limit.
 

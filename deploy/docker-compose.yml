@@ -91,6 +91,40 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    entrypoint: ["/app/worker"]
+    environment:
+      HTTP_PORT: ${HTTP_PORT:-8080}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.local}
+      POSTGRES_SSLMODE: disable
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-seethrough-media}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in .env.local}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in .env.local}
+      S3_USE_PATH_STYLE: ${S3_USE_PATH_STYLE:-true}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.local}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
+      FFPROBE_PATH: ${FFPROBE_PATH:-ffprobe}
+      TEMP_DIR: ${TEMP_DIR:-/tmp}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   minio_data:

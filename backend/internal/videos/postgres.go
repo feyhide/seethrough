@@ -2,9 +2,11 @@ package videos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -15,6 +17,31 @@ type Video struct {
 	Status          string    `json:"status"`
 	OriginalSize    int64     `json:"original_size_bytes"`
 	CreatedAt       time.Time `json:"created_at"`
+	Error           string    `json:"error,omitempty"`
+}
+
+// ProcessingJob contains the source information a worker needs to process a video.
+type ProcessingJob struct {
+	ID           string
+	Title        string
+	OriginalKey  string
+	OriginalSize int64
+}
+
+// Rendition describes a generated video quality stored for playback.
+type Rendition struct {
+	Label       string
+	BitrateKbps int
+	Width       int
+	Height      int
+}
+
+// ProcessingRepository supports claiming and completing queued video jobs.
+type ProcessingRepository interface {
+	ClaimNext(context.Context) (ProcessingJob, bool, error)
+	MarkReady(context.Context, string, string, string, int, []Rendition) error
+	MarkFailed(context.Context, string, string) error
+	ReleaseClaim(context.Context, string) error
 }
 
 // Repository persists a user's uploaded video metadata.
@@ -26,7 +53,11 @@ type Repository interface {
 }
 
 // PostgresRepository stores videos in Postgres.
-type PostgresRepository struct { pool *pgxpool.Pool }
+type PostgresRepository struct {
+	pool *pgxpool.Pool
+}
+
+var _ ProcessingRepository = (*PostgresRepository)(nil)
 
 // NewPostgresRepository creates a video repository backed by Postgres.
 func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
@@ -77,7 +108,7 @@ func (r *PostgresRepository) Delete(ctx context.Context, ownerID, videoID string
 // ListByOwner returns the user's newest uploads first.
 func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([]Video, error) {
 	const query = `
-		SELECT id::text, title, status, original_size_bytes, created_at
+		SELECT id::text, title, status, original_size_bytes, created_at, COALESCE(error, '')
 		FROM videos
 		WHERE owner_id = $1
 		ORDER BY created_at DESC
@@ -91,7 +122,7 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 	videos := make([]Video, 0)
 	for rows.Next() {
 		var video Video
-		if err := rows.Scan(&video.ID, &video.Title, &video.Status, &video.OriginalSize, &video.CreatedAt); err != nil {
+		if err := rows.Scan(&video.ID, &video.Title, &video.Status, &video.OriginalSize, &video.CreatedAt, &video.Error); err != nil {
 			return nil, fmt.Errorf("scan video: %w", err)
 		}
 		videos = append(videos, video)
@@ -100,4 +131,94 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 		return nil, fmt.Errorf("iterate videos: %w", err)
 	}
 	return videos, nil
+}
+
+// ClaimNext locks one queued job and gives the worker a time-limited lease.
+func (r *PostgresRepository) ClaimNext(ctx context.Context) (ProcessingJob, bool, error) {
+	const query = `
+		WITH candidate AS (
+			SELECT id
+			FROM videos
+			WHERE status = 'processing'
+			  AND (processing_started_at IS NULL OR processing_started_at < now() - interval '3 hours')
+			ORDER BY created_at ASC
+			LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE videos AS video
+		SET processing_started_at = now()
+		FROM candidate
+		WHERE video.id = candidate.id
+		RETURNING video.id::text, video.title, video.original_key, video.original_size_bytes
+	`
+	var job ProcessingJob
+	err := r.pool.QueryRow(ctx, query).Scan(&job.ID, &job.Title, &job.OriginalKey, &job.OriginalSize)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ProcessingJob{}, false, nil
+	}
+	if err != nil {
+		return ProcessingJob{}, false, fmt.Errorf("claim video processing job: %w", err)
+	}
+	return job, true, nil
+}
+
+// MarkReady persists the generated DASH outputs and rendition metadata atomically.
+func (r *PostgresRepository) MarkReady(ctx context.Context, videoID, mpdKey, thumbKey string, durationSeconds int, renditions []Rendition) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin video completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	const update = `
+		UPDATE videos
+		SET status = 'ready', mpd_key = $2, thumb_key = $3, duration_s = $4,
+		    error = NULL, processing_started_at = NULL
+		WHERE id = $1 AND status = 'processing'
+	`
+	result, err := tx.Exec(ctx, update, videoID, mpdKey, thumbKey, durationSeconds)
+	if err != nil {
+		return fmt.Errorf("mark video ready: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return fmt.Errorf("video job is no longer processing")
+	}
+	for _, rendition := range renditions {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO renditions (video_id, label, bitrate_kbps, width, height)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (video_id, label) DO UPDATE
+			SET bitrate_kbps = EXCLUDED.bitrate_kbps,
+			    width = EXCLUDED.width,
+			    height = EXCLUDED.height
+		`, videoID, rendition.Label, rendition.BitrateKbps, rendition.Width, rendition.Height)
+		if err != nil {
+			return fmt.Errorf("save %s rendition: %w", rendition.Label, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit video completion: %w", err)
+	}
+	return nil
+}
+
+// MarkFailed records a failed processing attempt for display and troubleshooting.
+func (r *PostgresRepository) MarkFailed(ctx context.Context, videoID, message string) error {
+	const query = `
+		UPDATE videos
+		SET status = 'failed', error = $2, processing_started_at = NULL
+		WHERE id = $1 AND status = 'processing'
+	`
+	if _, err := r.pool.Exec(ctx, query, videoID, message); err != nil {
+		return fmt.Errorf("mark video failed: %w", err)
+	}
+	return nil
+}
+
+// ReleaseClaim makes an interrupted job available for another worker.
+func (r *PostgresRepository) ReleaseClaim(ctx context.Context, videoID string) error {
+	if _, err := r.pool.Exec(ctx, `UPDATE videos SET processing_started_at = NULL WHERE id = $1 AND status = 'processing'`, videoID); err != nil {
+		return fmt.Errorf("release video job: %w", err)
+	}
+	return nil
 }

@@ -20,6 +20,9 @@ type Config struct {
 	AccessTokenLifetime time.Duration
 	AllowedOrigins      []string
 	S3                  S3
+	FFmpegPath          string
+	FFprobePath         string
+	TempDir             string
 }
 
 // S3 contains settings for an AWS S3 or S3-compatible object store.
@@ -84,6 +87,9 @@ func Load() (Config, error) {
 		AccessTokenLifetime: tokenLifetime,
 		AllowedOrigins:      origins,
 		S3:                  s3Config,
+		FFmpegPath:          envOr("FFMPEG_PATH", "ffmpeg"),
+		FFprobePath:         envOr("FFPROBE_PATH", "ffprobe"),
+		TempDir:             os.Getenv("TEMP_DIR"),
 	}, nil
 }
 

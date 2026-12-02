@@ -6,10 +6,11 @@ An adaptive video streaming project, built around the supplied UI reference in `
 
 See [docs/local-setup.md](docs/local-setup.md) for the Windows setup steps. Copy `.env.example` to `.env.local` and set local credentials before starting Compose.
 
-Start Postgres and MinIO:
+Start Postgres and MinIO, then run the API, web app, and worker natively:
 
 ```powershell
-docker compose --env-file .env.local -f deploy/docker-compose.yml up -d
+task services:up
+task dev
 ```
 
 ## Run the frontend
@@ -24,7 +25,7 @@ Vite serves the app at <http://127.0.0.1:5173/>. The supplied `seethrough.html` 
 
 Run the API with `task dev:api`; its initial health endpoint is <http://127.0.0.1:8080/healthz>. Run both local apps with `task dev` after installing Go, Node.js, and Task.
 
-The frontend implements the supplied design in React, including the home catalogue, player and adaptive streaming demo, Studio, Network Lab, and account dialog. Email/password registration and login use the Go API. Creators can upload MP4 originals to the API, which stores files in S3-compatible storage and tracks them in Postgres. Transcoding and DASH packaging are still to come.
+The frontend implements the supplied design in React, including the home catalogue, player and adaptive streaming demo, Studio, Network Lab, and account dialog. Email/password registration and login use the Go API. Creators can upload MP4 originals; a background worker validates them with ffprobe, builds 360p/480p/720p MPEG-DASH outputs with FFmpeg, and stores those outputs in S3-compatible storage. Playback delivery integration is still to come.
 
 Frontend folders, routing, and API conventions are described in [docs/frontend-architecture.md](docs/frontend-architecture.md).
 
