@@ -206,9 +206,14 @@ canvas{width:100%;display:block}
 .drop h3{font-family:var(--disp);font-size:22px;font-weight:600;letter-spacing:-.025em}
 .drop p{color:var(--muted);margin-top:8px;max-width:440px}
 .drop .tags{margin-top:22px}
+.drop:disabled{cursor:wait;opacity:.75}
+.upload-track{height:3px;background:var(--line);margin-top:20px;border-radius:3px;overflow:hidden}
+.upload-track i{display:block;height:100%;background:var(--accent);transition:width .15s}
+.empty-state{padding:20px 0;color:var(--muted)}
 .steps{display:flex;flex-direction:column}
 .step{display:flex;gap:14px;align-items:center;padding:10px 0;color:var(--faint);border-bottom:1px solid var(--line)}
 .step:last-child{border:0}
+.step.blocked{color:var(--faint)}
 .step i{width:20px;font-style:normal;font:500 11.5px var(--mono);flex:none}
 .step.done{color:var(--muted)}.step.done i{color:var(--ok)}
 .step.run{color:var(--text)}.step.run i{width:12px;height:12px;margin:0 8px 0 0;border-radius:50%;border:1.5px solid var(--text);border-top-color:transparent;animation:sp .8s linear infinite;color:transparent}

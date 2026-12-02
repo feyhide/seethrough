@@ -14,6 +14,8 @@ import (
 	"seethrough/backend/internal/config"
 	"seethrough/backend/internal/db"
 	"seethrough/backend/internal/httpapi"
+	"seethrough/backend/internal/storage"
+	"seethrough/backend/internal/videos"
 )
 
 func main() {
@@ -35,10 +37,17 @@ func main() {
 
 	authRepository := auth.NewPostgresRepository(pool)
 	authService := auth.NewService(authRepository, cfg.JWTSecret, cfg.AccessTokenLifetime)
+	objectStorage, err := storage.NewS3(context.Background(), cfg.S3)
+	if err != nil {
+		logger.Error("configure object storage", "error", err)
+		os.Exit(1)
+	}
+	videoRepository := videos.NewPostgresRepository(pool)
+	videoHandler := httpapi.NewVideoHandler(videoRepository, objectStorage, authService)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(authService, cfg.AllowedOrigins),
+		Handler:           httpapi.NewRouter(authService, cfg.AllowedOrigins, videoHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

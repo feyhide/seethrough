@@ -7,8 +7,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
-// NewRouter creates the HTTP router for health and authentication endpoints.
-func NewRouter(authService authOperations, allowedOrigins []string) http.Handler {
+// NewRouter creates the HTTP router for health, authentication, and optional video routes.
+func NewRouter(authService authOperations, allowedOrigins []string, videoHandlers ...*VideoHandler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(cors(allowedOrigins))
 	router.Use(middleware.RequestID)
@@ -30,6 +30,14 @@ func NewRouter(authService authOperations, allowedOrigins []string) http.Handler
 		api.Post("/register", authHandler.Register)
 		api.Post("/login", authHandler.Login)
 	})
+	if len(videoHandlers) > 0 && videoHandlers[0] != nil {
+		videoHandler := videoHandlers[0]
+		router.Group(func(api chi.Router) {
+			api.Use(requireAuthentication(videoHandler.parser))
+			api.Get("/api/videos", videoHandler.List)
+			api.With(requireCreator).Post("/api/videos", videoHandler.Upload)
+		})
+	}
 	return router
 }
 

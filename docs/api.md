@@ -1,6 +1,6 @@
 # API
 
-Base URL for local development: `http://127.0.0.1:8080`. Successful responses use `{"data": ...}`; failures use `{"error":{"code":"...","message":"..."}}`. Request bodies are JSON. Authentication endpoints issue short-lived HS256 bearer tokens (15 minutes by default, configurable up to 24 hours); `JWT_SECRET` must be at least 32 bytes. Protected routes are added with the features that need them.
+Base URL for local development: `http://127.0.0.1:8080`. Successful responses use `{"data": ...}`; failures use `{"error":{"code":"...","message":"..."}}`. Authentication endpoints issue short-lived HS256 bearer tokens (15 minutes by default, configurable up to 24 hours); `JWT_SECRET` must be at least 32 bytes. Authenticated video routes accept the returned token as a bearer credential.
 
 ## Health
 
@@ -40,4 +40,22 @@ Request:
 
 The response is `200` with the same data shape as registration. Invalid email/password combinations return the same `401 invalid_credentials` response.
 
-Requests from the configured frontend origins are allowed by the API's CORS middleware. Supply the token as `Authorization: Bearer <token>` when protected endpoints are introduced.
+## Videos
+
+Video routes require `Authorization: Bearer <token>`. Uploading requires a creator account; viewers can list only their own videos.
+
+### `GET /api/videos`
+
+Returns the signed-in user's videos, newest first:
+
+```json
+{"data":[{"id":"...","title":"Example","status":"processing","original_size_bytes":12345,"created_at":"2026-12-02T10:00:00Z"}]}
+```
+
+### `POST /api/videos`
+
+Send `multipart/form-data` with one `file` field containing an MP4 no larger than 2 GB. The optional `title` field defaults to the filename. The API stores the original file in the configured S3-compatible bucket and saves its metadata in Postgres. A successful response is `201` with the new video object. Its status is `processing`; the transcoding worker and DASH packaging are not connected yet.
+
+Errors include `401 unauthorized` for missing/expired tokens, `403 creator_required` for viewer accounts, `400 invalid_upload` for invalid files, and `413 upload_too_large` for files over the limit.
+
+Requests from the configured frontend origins are allowed by the API's CORS middleware. Send `Authorization: Bearer <token>` to authenticated routes.
