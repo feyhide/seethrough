@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/Course-Project-Video-Streaming-Platform/seethrough/backend/internal/social"
+	"seethrough/backend/internal/social"
 )
 
 type SocialHandler struct {
