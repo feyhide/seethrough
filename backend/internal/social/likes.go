@@ -33,11 +33,20 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 
 // ToggleLike adds or removes a like. Returns true if liked, false if unliked.
 func (r *PostgresRepository) ToggleLike(ctx context.Context, userID, videoID string) (bool, error) {
+	// Postgres has no ON CONFLICT DO DELETE. Delete existing row if present;
+	// insert only when nothing was deleted (toggle).
 	const query = `
-		INSERT INTO likes (user_id, video_id)
-		VALUES ($1, $2)
-		ON CONFLICT (user_id, video_id) DO DELETE
-		RETURNING (xmax = 0) AS inserted
+		WITH deleted AS (
+			DELETE FROM likes
+			WHERE user_id = $1 AND video_id = $2
+			RETURNING 1
+		), inserted AS (
+			INSERT INTO likes (user_id, video_id)
+			SELECT $1, $2
+			WHERE NOT EXISTS (SELECT 1 FROM deleted)
+			RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM inserted)
 	`
 	var inserted bool
 	err := r.pool.QueryRow(ctx, query, userID, videoID).Scan(&inserted)

@@ -33,11 +33,20 @@ func NewPostgresSubscriptionRepository(pool *pgxpool.Pool) *PostgresSubscription
 
 // ToggleSubscription adds or removes a subscription. Returns true if subscribed, false if unsubscribed.
 func (r *PostgresSubscriptionRepository) ToggleSubscription(ctx context.Context, subscriberID, creatorID string) (bool, error) {
+	// Postgres has no ON CONFLICT DO DELETE. Delete existing row if present;
+	// insert only when nothing was deleted (toggle).
 	const query = `
-		INSERT INTO subscriptions (subscriber_id, creator_id)
-		VALUES ($1, $2)
-		ON CONFLICT (subscriber_id, creator_id) DO DELETE
-		RETURNING (xmax = 0) AS inserted
+		WITH deleted AS (
+			DELETE FROM subscriptions
+			WHERE subscriber_id = $1 AND creator_id = $2
+			RETURNING 1
+		), inserted AS (
+			INSERT INTO subscriptions (subscriber_id, creator_id)
+			SELECT $1, $2
+			WHERE NOT EXISTS (SELECT 1 FROM deleted)
+			RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM inserted)
 	`
 	var inserted bool
 	err := r.pool.QueryRow(ctx, query, subscriberID, creatorID).Scan(&inserted)
