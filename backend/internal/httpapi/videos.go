@@ -55,6 +55,7 @@ type playbackResponse struct {
 	ID              string `json:"id"`
 	Title           string `json:"title"`
 	CreatorName     string `json:"creator_name"`
+	CreatorID       string `json:"creator_id"`
 	DurationSeconds int    `json:"duration_seconds"`
 	ManifestURL     string `json:"manifest_url"`
 	ViewCount       int    `json:"view_count"`
@@ -109,7 +110,7 @@ func (h *VideoHandler) Playback(w http.ResponseWriter, r *http.Request) {
 	// Increment view count on each fetch
 	_ = h.repository.IncrementViewCount(r.Context(), videoID)
 	writeData(w, http.StatusOK, playbackResponse{
-		ID: video.ID, Title: video.Title, CreatorName: video.CreatorName, DurationSeconds: video.DurationSeconds,
+		ID: video.ID, Title: video.Title, CreatorName: video.CreatorName, CreatorID: video.CreatorID, DurationSeconds: video.DurationSeconds,
 		ManifestURL: "/api/playback/" + video.ID + "/assets/manifest.mpd",
 		ViewCount: video.ViewCount,
 	})

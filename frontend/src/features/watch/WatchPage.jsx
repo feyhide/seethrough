@@ -338,6 +338,7 @@ export default function WatchPage() {
   const [liked, setLiked] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
+  const [creatorId, setCreatorId] = useState(null);
 
   useEffect(() => {
     setStats(initialStats());
@@ -351,6 +352,8 @@ export default function WatchPage() {
     setPlaying(true);
     setLiked(false);
     setSubscribed(false);
+    setLikeCount(0);
+    setCreatorId(null);
   }, [videoId]);
 
   // Build history for real metrics (uploaded videos)
@@ -385,16 +388,25 @@ export default function WatchPage() {
       .then((playback) => {
         if (active) {
           setUploadedPlayback(playback);
+          setCreatorId(playback.creator_id || null);
           // Fetch like and subscription status for uploaded videos
+          getVideoLikes(videoId)
+            .then((count) => {
+              if (active) setLikeCount(count);
+            })
+            .catch(() => {});
           if (session?.token) {
             getLikeStatus(session.token, videoId)
               .then((isLiked) => {
                 if (active) setLiked(isLiked);
               })
               .catch(() => {});
-            if (playback.creator_name) {
-              // For now, we can't get subscription status without creator ID
-              // This would need to be added to the playback response
+            if (playback.creator_id) {
+              getSubscriptionStatus(session.token, playback.creator_id)
+                .then((isSubscribed) => {
+                  if (active) setSubscribed(isSubscribed);
+                })
+                .catch(() => {});
             }
           }
         }
@@ -553,6 +565,7 @@ export default function WatchPage() {
     try {
       const result = await toggleLike(session.token, videoId);
       setLiked(result.liked);
+      setLikeCount((prev) => (result.liked ? prev + 1 : Math.max(0, prev - 1)));
       toast(result.liked ? "Liked" : "Unliked");
     } catch (error) {
       toast("Could not update like status");
@@ -569,10 +582,14 @@ export default function WatchPage() {
       toast("Subscriptions are only available for uploaded videos");
       return;
     }
+    if (!creatorId) {
+      toast("Creator information not available");
+      return;
+    }
     try {
-      // We need the creator ID from the playback data
-      // For now, just show a toast
-      toast("Subscription feature requires creator ID in playback data");
+      const result = await toggleSubscription(session.token, creatorId);
+      setSubscribed(result.subscribed);
+      toast(result.subscribed ? "Subscribed" : "Unsubscribed");
     } catch (error) {
       toast("Could not update subscription");
     }
@@ -671,7 +688,7 @@ export default function WatchPage() {
             <span style={{ flex: 1 }} />
             <button className="btn" onClick={handleLike}>
               <Icon name="thumb" filled={liked} />
-              {liked ? "Liked" : "Like"}
+              {liked ? "Liked" : "Like"} {likeCount > 0 && `(${likeCount})`}
             </button>
             <button className="btn" onClick={() => toast("Link copied")}>
               <Icon name="share" />

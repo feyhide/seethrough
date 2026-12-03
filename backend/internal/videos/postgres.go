@@ -35,6 +35,7 @@ type PlaybackVideo struct {
 	ID              string
 	Title           string
 	CreatorName     string
+	CreatorID       string
 	DurationSeconds int
 	ManifestKey     string
 	ThumbnailKey    string
@@ -218,13 +219,13 @@ func (r *PostgresRepository) ListByOwner(ctx context.Context, ownerID string) ([
 // GetPlayback returns a video's playback metadata only after processing completes.
 func (r *PostgresRepository) GetPlayback(ctx context.Context, videoID string) (PlaybackVideo, bool, error) {
 	const query = `
-		SELECT video.id::text, video.title, users.display_name, video.duration_s, video.mpd_key, video.thumb_key, video.view_count
+		SELECT video.id::text, video.title, users.display_name, video.owner_id::text, video.duration_s, video.mpd_key, video.thumb_key, video.view_count
 		FROM videos AS video
 		JOIN users ON users.id = video.owner_id
 		WHERE video.id::text = $1 AND video.status = 'ready' AND video.mpd_key IS NOT NULL
 	`
 	var video PlaybackVideo
-	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.CreatorName, &video.DurationSeconds, &video.ManifestKey, &video.ThumbnailKey, &video.ViewCount)
+	err := r.pool.QueryRow(ctx, query, videoID).Scan(&video.ID, &video.Title, &video.CreatorName, &video.CreatorID, &video.DurationSeconds, &video.ManifestKey, &video.ThumbnailKey, &video.ViewCount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PlaybackVideo{}, false, nil
 	}

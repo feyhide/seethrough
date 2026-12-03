@@ -49,14 +49,15 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 	}
 	if len(socialHandlers) > 0 && socialHandlers[0] != nil {
 		socialHandler := socialHandlers[0]
-		router.Group(func(api chi.Router) {
+		// Public endpoint for like counts
+		router.Get("/api/videos/{videoID}/likes", socialHandler.GetVideoLikes)
+		router.Route("/api", func(api chi.Router) {
 			api.Use(requireAuthentication(videoHandlers[0].parser))
-			api.Post("/api/videos/{videoID}/like", socialHandler.ToggleLike)
-			api.Get("/api/videos/{videoID}/like-status", socialHandler.GetLikeStatus)
-			api.Get("/api/videos/{videoID}/likes", socialHandler.GetVideoLikes)
-			api.Post("/api/users/{userID}/subscribe", socialHandler.ToggleSubscription)
-			api.Get("/api/users/{userID}/subscription-status", socialHandler.GetSubscriptionStatus)
-			api.Get("/api/user/history", socialHandler.GetUserHistory)
+			api.Post("/videos/{videoID}/like", socialHandler.ToggleLike)
+			api.Get("/videos/{videoID}/like-status", socialHandler.GetLikeStatus)
+			api.Post("/users/{userID}/subscribe", socialHandler.ToggleSubscription)
+			api.Get("/users/{userID}/subscription-status", socialHandler.GetSubscriptionStatus)
+			api.Get("/user/history", socialHandler.GetUserHistory)
 		})
 	}
 	return router

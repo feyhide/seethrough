@@ -1,9 +1,9 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/Course-Project-Video-Streaming-Platform/seethrough/backend/internal/social"
 )
 
@@ -27,7 +27,7 @@ func NewSocialHandler(
 
 // ToggleLike handles POST /api/videos/:videoId/like
 func (h *SocialHandler) ToggleLike(w http.ResponseWriter, r *http.Request) {
-	videoID := r.PathValue("videoId")
+	videoID := chi.URLParam(r, "videoID")
 	user := authenticatedUserFrom(r.Context())
 
 	liked, err := h.likesRepo.ToggleLike(r.Context(), user.id, videoID)
@@ -41,7 +41,7 @@ func (h *SocialHandler) ToggleLike(w http.ResponseWriter, r *http.Request) {
 
 // GetVideoLikes handles GET /api/videos/:videoId/likes
 func (h *SocialHandler) GetVideoLikes(w http.ResponseWriter, r *http.Request) {
-	videoID := r.PathValue("videoId")
+	videoID := chi.URLParam(r, "videoID")
 
 	count, err := h.likesRepo.GetVideoLikes(r.Context(), videoID)
 	if err != nil {
@@ -54,7 +54,7 @@ func (h *SocialHandler) GetVideoLikes(w http.ResponseWriter, r *http.Request) {
 
 // ToggleSubscription handles POST /api/users/:userId/subscribe
 func (h *SocialHandler) ToggleSubscription(w http.ResponseWriter, r *http.Request) {
-	creatorID := r.PathValue("userId")
+	creatorID := chi.URLParam(r, "userID")
 	user := authenticatedUserFrom(r.Context())
 
 	subscribed, err := h.subscriptionsRepo.ToggleSubscription(r.Context(), user.id, creatorID)
@@ -81,7 +81,7 @@ func (h *SocialHandler) GetUserHistory(w http.ResponseWriter, r *http.Request) {
 
 // GetLikeStatus handles GET /api/videos/:videoId/like-status
 func (h *SocialHandler) GetLikeStatus(w http.ResponseWriter, r *http.Request) {
-	videoID := r.PathValue("videoId")
+	videoID := chi.URLParam(r, "videoID")
 	user := authenticatedUserFrom(r.Context())
 
 	liked, err := h.likesRepo.IsLiked(r.Context(), user.id, videoID)
@@ -95,7 +95,7 @@ func (h *SocialHandler) GetLikeStatus(w http.ResponseWriter, r *http.Request) {
 
 // GetSubscriptionStatus handles GET /api/users/:userId/subscription-status
 func (h *SocialHandler) GetSubscriptionStatus(w http.ResponseWriter, r *http.Request) {
-	creatorID := r.PathValue("userId")
+	creatorID := chi.URLParam(r, "userID")
 	user := authenticatedUserFrom(r.Context())
 
 	subscribed, err := h.subscriptionsRepo.IsSubscribed(r.Context(), user.id, creatorID)
