@@ -401,7 +401,7 @@ export default function WatchPage() {
                 if (active) setLiked(isLiked);
               })
               .catch(() => {});
-            if (playback.creator_id) {
+            if (playback.creator_id && playback.creator_id !== session.user?.id) {
               getSubscriptionStatus(session.token, playback.creator_id)
                 .then((isSubscribed) => {
                   if (active) setSubscribed(isSubscribed);
@@ -586,6 +586,10 @@ export default function WatchPage() {
       toast("Creator information not available");
       return;
     }
+    if (creatorId === session.user?.id) {
+      toast("You cannot subscribe to yourself");
+      return;
+    }
     try {
       const result = await toggleSubscription(session.token, creatorId);
       setSubscribed(result.subscribed);
@@ -682,9 +686,11 @@ export default function WatchPage() {
                   : `${12 + videoIndex * 7}.4K subscribers`}
               </div>
             </div>
-            <button className="btn primary sm" onClick={handleSubscribe}>
-              {subscribed ? "Subscribed" : "Subscribe"}
-            </button>
+            {creatorId !== session?.user?.id && (
+              <button className="btn primary sm" onClick={handleSubscribe}>
+                {subscribed ? "Subscribed" : "Subscribe"}
+              </button>
+            )}
             <span style={{ flex: 1 }} />
             <button className="btn" onClick={handleLike}>
               <Icon name="thumb" filled={liked} />

@@ -62,6 +62,11 @@ func (h *SocialHandler) ToggleSubscription(w http.ResponseWriter, r *http.Reques
 	creatorID := chi.URLParam(r, "userID")
 	user := authenticatedUserFrom(r.Context())
 
+	if user.id == creatorID {
+		writeJSON(w, http.StatusBadRequest, errorBody{Error: errorDetail{Code: "invalid_input", Message: "you cannot subscribe to yourself"}})
+		return
+	}
+
 	subscribed, err := h.subscriptionsRepo.ToggleSubscription(r.Context(), user.id, creatorID)
 	if err != nil {
 		h.logger.Error("toggle subscription failed", "error", err, "user_id", user.id, "creator_id", creatorID)
