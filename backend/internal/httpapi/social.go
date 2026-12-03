@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -11,17 +12,20 @@ type SocialHandler struct {
 	likesRepo         social.Repository
 	subscriptionsRepo social.SubscriptionRepository
 	historyRepo       social.HistoryRepository
+	logger            *slog.Logger
 }
 
 func NewSocialHandler(
 	likesRepo social.Repository,
 	subscriptionsRepo social.SubscriptionRepository,
 	historyRepo social.HistoryRepository,
+	logger *slog.Logger,
 ) *SocialHandler {
 	return &SocialHandler{
 		likesRepo:         likesRepo,
 		subscriptionsRepo: subscriptionsRepo,
 		historyRepo:       historyRepo,
+		logger:            logger,
 	}
 }
 
@@ -32,6 +36,7 @@ func (h *SocialHandler) ToggleLike(w http.ResponseWriter, r *http.Request) {
 
 	liked, err := h.likesRepo.ToggleLike(r.Context(), user.id, videoID)
 	if err != nil {
+		h.logger.Error("toggle like failed", "error", err, "user_id", user.id, "video_id", videoID)
 		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not toggle like"}})
 		return
 	}
@@ -59,6 +64,7 @@ func (h *SocialHandler) ToggleSubscription(w http.ResponseWriter, r *http.Reques
 
 	subscribed, err := h.subscriptionsRepo.ToggleSubscription(r.Context(), user.id, creatorID)
 	if err != nil {
+		h.logger.Error("toggle subscription failed", "error", err, "user_id", user.id, "creator_id", creatorID)
 		writeJSON(w, http.StatusInternalServerError, errorBody{Error: errorDetail{Code: "internal_error", Message: "could not toggle subscription"}})
 		return
 	}

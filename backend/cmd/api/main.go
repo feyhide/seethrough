@@ -49,7 +49,7 @@ func main() {
 	likesRepo := social.NewPostgresRepository(pool)
 	subscriptionsRepo := social.NewPostgresSubscriptionRepository(pool)
 	historyRepo := social.NewPostgresHistoryRepository(pool)
-	socialHandler := httpapi.NewSocialHandler(likesRepo, subscriptionsRepo, historyRepo)
+	socialHandler := httpapi.NewSocialHandler(likesRepo, subscriptionsRepo, historyRepo, logger)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
