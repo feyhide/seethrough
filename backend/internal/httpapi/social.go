@@ -106,18 +106,3 @@ func (h *SocialHandler) GetSubscriptionStatus(w http.ResponseWriter, r *http.Req
 
 	writeData(w, http.StatusOK, map[string]any{"subscribed": subscribed})
 }
-
-type errorBody struct {
-	Error errorDetail `json:"error"`
-}
-
-type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeData(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(data)
-}
