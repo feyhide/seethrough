@@ -207,6 +207,8 @@ def main() -> None:
     if args.repetitions < 1 or args.duration <= args.change_at:
         parser.error("repetitions must be positive and duration must be greater than change-at.")
     args.results.mkdir(parents=True, exist_ok=True)
+    # Keep the served test page in sync with the harness without regenerating media assets.
+    shutil.copy2(Path(__file__).with_name("player.html"), args.media_root / "player.html")
     if args.reset_results:
         for result in args.results.glob("*.json"):
             result.unlink()

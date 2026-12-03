@@ -92,7 +92,6 @@
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
-              keepalive: true,
             });
             status.textContent = `Reported ${samples.length} samples for ${run}.`;
           } catch (error) {
