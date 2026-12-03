@@ -159,6 +159,7 @@ def main() -> None:
     parser.add_argument("--change-at", type=int, default=20)
     parser.add_argument("--browser", default=shutil.which("chromium") or shutil.which("chromium-browser"))
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--reset-results", action="store_true", help="Delete prior JSON and CSV results before running.")
     args = parser.parse_args()
     args.media_root = args.media_root.resolve()
     args.results = args.results.resolve()
@@ -170,6 +171,10 @@ def main() -> None:
     if args.repetitions < 1 or args.duration <= args.change_at:
         parser.error("repetitions must be positive and duration must be greater than change-at.")
     args.results.mkdir(parents=True, exist_ok=True)
+    if args.reset_results:
+        for result in args.results.glob("*.json"):
+            result.unlink()
+        (args.results / "summary.csv").unlink(missing_ok=True)
     selected = SCENARIOS.values() if args.scenario == "all" else [SCENARIOS[args.scenario]]
     for scenario in selected:
         for run_number in range(1, args.repetitions + 1):

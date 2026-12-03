@@ -51,6 +51,12 @@ sudo -E "$(command -v python3)" mininet/run_scenarios.py \
   --scenario stable --repetitions 1 --duration 45 --change-at 20
 ```
 
+After a successful smoke check, clear that trial output and run the full evaluation:
+
+```bash
+sudo -E "$(command -v python3)" mininet/run_scenarios.py --reset-results
+```
+
 The scenarios are:
 
 | Scenario | Initial link | Change at 20 seconds |
