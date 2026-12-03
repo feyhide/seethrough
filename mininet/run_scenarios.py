@@ -8,6 +8,7 @@ import csv
 import json
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -86,19 +87,23 @@ def append_summary(path: Path, row: dict[str, object]) -> None:
         writer.writerow(row)
 
 
-def browser_command(browser: str, url: str) -> str:
-    return " ".join(
-        [
-            browser,
-            "--headless=new",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--autoplay-policy=no-user-gesture-required",
-            "--user-data-dir=/tmp/seethrough-mininet-browser",
-            "--disable-dev-shm-usage",
-            url,
-        ]
-    )
+def browser_command(browser: str, url: str) -> list[str]:
+    return [
+        browser,
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--autoplay-policy=no-user-gesture-required",
+        "--user-data-dir=/tmp/seethrough-mininet-browser",
+        "--disable-dev-shm-usage",
+        url,
+    ]
+
+
+def process_error(label: str, process: object, log_path: Path) -> RuntimeError:
+    exit_code = process.poll()
+    log = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+    return RuntimeError(f"{label} exited with code {exit_code}. Log ({log_path}):\n{log}")
 
 
 def run_once(args: argparse.Namespace, scenario: Scenario, run_number: int) -> None:
@@ -116,17 +121,38 @@ def run_once(args: argparse.Namespace, scenario: Scenario, run_number: int) -> N
     viewer_link = net.addLink(switch, viewer, cls=TCLink)
     server_process = None
     browser_process = None
+    server_log = None
+    browser_log = None
     try:
         net.build()
         net.start()
         configure_link(server_link, scenario.initial)
         configure_link(viewer_link, scenario.initial)
+        server_log_path = args.results / f"{run_name}-server.log"
+        browser_log_path = args.results / f"{run_name}-browser.log"
+        server_log = server_log_path.open("w", encoding="utf-8")
+        browser_log = browser_log_path.open("w", encoding="utf-8")
         server_process = server.popen(
-            [sys.executable, str(args.server_script), "--root", str(args.media_root), "--results", str(args.results)]
+            [sys.executable, str(args.server_script), "--root", str(args.media_root), "--results", str(args.results)],
+            stdout=server_log,
+            stderr=subprocess.STDOUT,
         )
         time.sleep(2)
+        if server_process.poll() is not None:
+            server_log.close()
+            raise process_error("media server", server_process, server_log_path)
+        if viewer.cmd("curl -fsS --max-time 5 http://10.0.0.1:8080/player.html >/dev/null; echo $?").strip() != "0":
+            raise RuntimeError(f"viewer could not reach the media server; see {server_log_path}")
         url = f"http://10.0.0.1:8080/player.html?run={run_name}&duration={args.duration}"
-        browser_process = viewer.popen(browser_command(args.browser, url), shell=True)
+        browser_process = viewer.popen(
+            browser_command(args.browser, url),
+            stdout=browser_log,
+            stderr=subprocess.STDOUT,
+        )
+        time.sleep(2)
+        if browser_process.poll() is not None:
+            browser_log.close()
+            raise process_error("Chromium", browser_process, browser_log_path)
         if scenario.changed:
             time.sleep(args.change_at)
             configure_link(server_link, scenario.changed)
@@ -135,7 +161,13 @@ def run_once(args: argparse.Namespace, scenario: Scenario, run_number: int) -> N
         else:
             time.sleep(args.duration)
         if not wait_for_result(result_path, 15):
-            raise RuntimeError(f"browser did not submit a result for {run_name}")
+            if browser_process.poll() is not None:
+                browser_log.close()
+                raise process_error("Chromium", browser_process, browser_log_path)
+            raise RuntimeError(
+                f"browser did not submit a result for {run_name}. "
+                f"Inspect {browser_log_path} and {server_log_path}."
+            )
         append_summary(args.results / "summary.csv", summary_row(result_path, scenario, run_number))
         print(f"Completed {run_name}: {result_path}")
     finally:
@@ -146,6 +178,9 @@ def run_once(args: argparse.Namespace, scenario: Scenario, run_number: int) -> N
                     process.wait(timeout=5)
                 except Exception:
                     process.kill()
+        for log in (browser_log, server_log):
+            if log and not log.closed:
+                log.close()
         net.stop()
 
 
