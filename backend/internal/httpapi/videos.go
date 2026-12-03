@@ -42,6 +42,7 @@ type videoRepository interface {
 	AddPlaybackEvents(context.Context, string, []videos.PlaybackEvent) error
 	EndPlaybackSession(context.Context, string) error
 	ListPlaybackSummaries(context.Context, int) ([]videos.PlaybackSummary, error)
+	IncrementViewCount(context.Context, string) error
 }
 
 // VideoHandler serves video upload, listing, and playback requests.

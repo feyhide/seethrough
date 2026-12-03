@@ -8,7 +8,7 @@ import (
 )
 
 // NewRouter creates the HTTP router for health, authentication, and optional video routes.
-func NewRouter(authService authOperations, allowedOrigins []string, videoHandlers ...*VideoHandler, socialHandlers ...*SocialHandler) http.Handler {
+func NewRouter(authService authOperations, allowedOrigins []string, videoHandler *VideoHandler, socialHandler *SocialHandler) http.Handler {
 	router := chi.NewRouter()
 	router.Use(cors(allowedOrigins))
 	router.Use(middleware.RequestID)
@@ -30,8 +30,7 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 		api.Post("/register", authHandler.Register)
 		api.Post("/login", authHandler.Login)
 	})
-	if len(videoHandlers) > 0 && videoHandlers[0] != nil {
-		videoHandler := videoHandlers[0]
+	if videoHandler != nil {
 		router.Get("/api/catalog/videos", videoHandler.Catalog)
 		router.Get("/api/telemetry/sessions", videoHandler.PlaybackSummaries)
 		router.Get("/api/playback/{videoID}", videoHandler.Playback)
@@ -47,12 +46,11 @@ func NewRouter(authService authOperations, allowedOrigins []string, videoHandler
 			api.With(requireCreator).Post("/api/videos/{videoID}/retry", videoHandler.Retry)
 		})
 	}
-	if len(socialHandlers) > 0 && socialHandlers[0] != nil {
-		socialHandler := socialHandlers[0]
+	if socialHandler != nil {
 		// Public endpoint for like counts
 		router.Get("/api/videos/{videoID}/likes", socialHandler.GetVideoLikes)
 		router.Route("/api", func(api chi.Router) {
-			api.Use(requireAuthentication(videoHandlers[0].parser))
+			api.Use(requireAuthentication(videoHandler.parser))
 			api.Post("/videos/{videoID}/like", socialHandler.ToggleLike)
 			api.Get("/videos/{videoID}/like-status", socialHandler.GetLikeStatus)
 			api.Post("/users/{userID}/subscribe", socialHandler.ToggleSubscription)
