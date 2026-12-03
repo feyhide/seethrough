@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SeeThrough Mininet DASH Test</title>
+    <style>
+      body { margin: 0; background: #0a0c12; color: #eceef4; font: 14px system-ui, sans-serif; }
+      main { max-width: 960px; margin: 24px auto; padding: 0 20px; }
+      video { width: 100%; background: #000; }
+      pre { background: #10131b; border: 1px solid #2a3040; padding: 12px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>SeeThrough DASH / Mininet test</h1>
+      <video id="video" muted playsinline controls></video>
+      <pre id="status">Starting player…</pre>
+    </main>
+    <script src="/dash.all.min.js"></script>
+    <script>
+      (() => {
+        const query = new URLSearchParams(window.location.search);
+        const run = query.get("run") || "manual";
+        const durationSeconds = Number(query.get("duration") || 75);
+        const video = document.querySelector("#video");
+        const status = document.querySelector("#status");
+        const samples = [];
+        const events = [];
+        let reported = false;
+        let stalled = false;
+        let stallStartedAt = null;
+        let stallSeconds = 0;
+        let stallCount = 0;
+        let switchCount = 0;
+        let player;
+
+        window.__seethroughSamples = samples;
+
+        function elapsedSeconds() {
+          return Number(((performance.now() - startedAt) / 1000).toFixed(3));
+        }
+
+        const startedAt = performance.now();
+
+        function event(kind, detail) {
+          events.push({ time_s: elapsedSeconds(), kind, detail });
+        }
+
+        function quality() {
+          const index = player.getQualityFor("video");
+          const list = player.getBitrateInfoListFor("video") || [];
+          const bitrate = list[index]?.bitrate || 0;
+          const height = list[index]?.height || null;
+          return { index, bitrate_kbps: Math.round(bitrate / 1000), height };
+        }
+
+        function collect() {
+          if (!player) return;
+          const rendition = quality();
+          const sample = {
+            time_s: elapsedSeconds(),
+            quality_index: rendition.index,
+            quality_height: rendition.height,
+            bitrate_kbps: rendition.bitrate_kbps,
+            estimated_throughput_kbps: Math.round(player.getAverageThroughput("video") || 0),
+            buffer_s: Number((player.getBufferLength("video") || 0).toFixed(3)),
+            stalled,
+          };
+          samples.push(sample);
+          status.textContent = JSON.stringify(sample, null, 2);
+        }
+
+        async function report(reason) {
+          if (reported) return;
+          reported = true;
+          if (stalled && stallStartedAt !== null) stallSeconds += elapsedSeconds() - stallStartedAt;
+          collect();
+          const payload = {
+            run,
+            reason,
+            started_at: new Date().toISOString(),
+            duration_s: elapsedSeconds(),
+            quality_switches: switchCount,
+            stalls: stallCount,
+            stall_duration_s: Number(stallSeconds.toFixed(3)),
+            samples,
+            events,
+          };
+          try {
+            await fetch(`/results?run=${encodeURIComponent(run)}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+              keepalive: true,
+            });
+            status.textContent = `Reported ${samples.length} samples for ${run}.`;
+          } catch (error) {
+            status.textContent = `Could not save results: ${error.message}`;
+          }
+        }
+
+        if (!window.dashjs) {
+          status.textContent = "dash.js did not load.";
+          return;
+        }
+
+        player = dashjs.MediaPlayer().create();
+        player.updateSettings({ streaming: { abr: { autoSwitchBitrate: { video: true } } } });
+        player.on(dashjs.MediaPlayer.events.QUALITY_CHANGE_RENDERED, (data) => {
+          switchCount += 1;
+          event("quality_change", { quality_index: data.newQuality });
+        });
+        player.on(dashjs.MediaPlayer.events.PLAYBACK_STALLED, () => {
+          if (!stalled) {
+            stalled = true;
+            stallCount += 1;
+            stallStartedAt = elapsedSeconds();
+            event("stall", {});
+          }
+        });
+        player.on(dashjs.MediaPlayer.events.PLAYBACK_PLAYING, () => {
+          if (stalled && stallStartedAt !== null) {
+            stallSeconds += elapsedSeconds() - stallStartedAt;
+            stalled = false;
+            stallStartedAt = null;
+            event("resume", {});
+          }
+        });
+        player.on(dashjs.MediaPlayer.events.PLAYBACK_ENDED, () => report("ended"));
+        player.initialize(video, "/manifest.mpd", true);
+
+        const sampleTimer = window.setInterval(collect, 250);
+        window.setTimeout(async () => {
+          window.clearInterval(sampleTimer);
+          await report("duration_reached");
+        }, durationSeconds * 1000);
+        window.addEventListener("beforeunload", () => report("unload"));
+      })();
+    </script>
+  </body>
+</html>

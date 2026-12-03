@@ -2,6 +2,8 @@
 node_modules/
 **/node_modules/
 frontend/dist/
+mininet/media/
+mininet/results/
 
 # Local configuration and media data
 .env
