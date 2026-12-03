@@ -93,6 +93,9 @@ def browser_command(browser: str, url: str) -> list[str]:
         "--headless=new",
         "--no-sandbox",
         "--disable-gpu",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
         "--autoplay-policy=no-user-gesture-required",
         "--user-data-dir=/tmp/seethrough-mininet-browser",
         "--disable-dev-shm-usage",
@@ -157,10 +160,8 @@ def run_once(args: argparse.Namespace, scenario: Scenario, run_number: int) -> N
             time.sleep(args.change_at)
             configure_link(server_link, scenario.changed)
             configure_link(viewer_link, scenario.changed)
-            time.sleep(args.duration - args.change_at)
-        else:
-            time.sleep(args.duration)
-        if not wait_for_result(result_path, 15):
+        remaining_duration = args.duration - (args.change_at if scenario.changed else 0)
+        if not wait_for_result(result_path, remaining_duration + 45):
             if browser_process.poll() is not None:
                 browser_log.close()
                 raise process_error("Chromium", browser_process, browser_log_path)
